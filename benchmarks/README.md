@@ -74,6 +74,8 @@ node --test benchmarks/tests/install-fixture.test.mjs
 
 ## 依存グラフのデータ配置を変更前後で比較（完全ローカル）
 
+2つの tnpm バイナリを公開 npm の Hono / Vite + React でも比較する場合は、[hidden lock の測定手順](results/hidden-lock.md#再現手順)を参照してください。公開通信なしで比較する場合は以下の合成グラフを使います。
+
 ```sh
 # 変更前の release バイナリを別名で保存してから、変更後をビルドします。
 # BASELINE_BINARY は変更前バイナリのパスに置き換えてください。

@@ -288,21 +288,44 @@ impl Lockfile {
         Ok(Some(Self { packages }))
     }
 
-    pub fn value(&self, manifest: &Value, hidden: bool) -> Value {
-        let mut value = copy_fields(manifest, &["name", "version"]);
-        value.set("tnpmLockfileVersion", Value::Number("1".into()));
-        value.set("requires", Value::Bool(true));
-        value.set(
-            "packages",
-            Value::Object(
-                self.packages
-                    .iter()
-                    .filter(|(p, _)| !hidden || !p.is_empty())
-                    .map(|(p, v)| (p.clone(), v.clone()))
-                    .collect(),
-            ),
-        );
-        value
+    pub fn write_hidden(
+        &self,
+        root: &Path,
+        manifest: &Value,
+        selected: Option<&BTreeSet<String>>,
+        builds: &BTreeMap<String, Value>,
+    ) -> Result<()> {
+        let mut text = nojson::json(|f| {
+            f.set_indent_size(2);
+            f.set_spacing(true);
+            f.object(|f| {
+                for key in ["name", "version"] {
+                    if let Some(value) = manifest.get(key) {
+                        f.member(key, value)?;
+                    }
+                }
+                f.member("tnpmLockfileVersion", 1)?;
+                f.member("requires", true)?;
+                f.member(
+                    "packages",
+                    nojson::json(|f| {
+                        f.object(|f| {
+                            f.members(self.packages.iter().filter(|(path, _)| {
+                                !path.is_empty()
+                                    && selected.is_none_or(|selected| selected.contains(*path))
+                            }))
+                        })
+                    }),
+                )?;
+                f.member(
+                    "tnpmBuilds",
+                    nojson::json(|f| f.object(|f| f.members(builds))),
+                )
+            })
+        })
+        .to_string();
+        text.push('\n');
+        write_text(&root.join("node_modules/.tnpm-lock.json"), &text)
     }
 
     pub fn write(&self, root: &Path, manifest: &Value) -> Result<()> {
