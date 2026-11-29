@@ -253,6 +253,49 @@ fn tarball_extraction_errors_keep_their_context_and_cause() {
 }
 
 #[test]
+fn failed_optional_payload_prunes_its_dependencies_in_both_linkers() {
+    for linker in ["hoisted", "isolated"] {
+        let f = Fixture::new();
+        f.single("app", r#", "dependencies":{"child":"1"}"#);
+        f.single("child", "");
+        f.file("package.json", r#"{"optionalDependencies":{"app":"1"}}"#);
+        f.ok(&["install", "--package-lock-only", "--ignore-scripts"]);
+        f.routes
+            .lock()
+            .unwrap()
+            .insert("/tar/app-1.0.0.tgz".into(), b"corrupt archive".to_vec());
+
+        let linker_option = format!("--node-linker={linker}");
+        let out = f.invoke(&["install", &linker_option, "--ignore-scripts", "--json"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(String::from_utf8_lossy(&out.stderr).contains("EINTEGRITY"));
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let summary = nojson::RawJson::parse(&stdout).unwrap();
+        assert_eq!(
+            summary
+                .value()
+                .to_member("installed")
+                .unwrap()
+                .required()
+                .unwrap()
+                .as_raw_str(),
+            "0"
+        );
+        let hidden = fs::read_to_string(f.root.join("node_modules/.tnpm-lock.json")).unwrap();
+        assert!(!hidden.contains("node_modules/app"));
+        assert!(!hidden.contains("node_modules/child"));
+        assert_eq!(
+            f.root.join("node_modules/.tnpm-layout").is_file(),
+            linker == "isolated"
+        );
+    }
+}
+
+#[test]
 fn optional_platform_failures_and_shared_dev_dependencies() {
     let f = Fixture::new();
     let common = f.package("common", "1.0.0", "");

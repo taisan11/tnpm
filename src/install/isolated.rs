@@ -163,6 +163,7 @@ pub(super) async fn try_install(
         (path, result)
     }))
     .buffer_unordered(CONCURRENCY);
+    let mut selection_changed = false;
     while let Some((path, result)) = jobs.next().await {
         ctx.progress.complete(Phase::Preparing, path);
         let entry = &lock.packages[path];
@@ -173,14 +174,16 @@ pub(super) async fn try_install(
                 progress::single_line_message(format_args!(
                     "tnpm: skipped optional {path}: {error:#}"
                 ));
-                selected.remove(path);
+                selection_changed |= selected.remove(path);
             }
             Err(error) => return Err(error).with_context(|| format!("could not prepare {path}")),
         }
     }
     drop(jobs);
-    let used = lock.reachable_selected(manifest, selected)?;
-    selected.retain(|p| used.contains(p));
+    if selection_changed {
+        let used = lock.reachable_selected(manifest, selected)?;
+        selected.retain(|p| used.contains(p));
+    }
     super::tree::remove_path(&root.join("node_modules"))?;
     fs::create_dir_all(root.join("node_modules/.tnpm"))?;
     fs::write(root.join(MARKER), "isolated\n")?;

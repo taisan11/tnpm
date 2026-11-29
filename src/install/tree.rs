@@ -640,6 +640,7 @@ pub(super) async fn materialize(
         .await;
         profile.mark("prepare_ms");
         let mut prepared = BTreeMap::new();
+        let mut selection_changed = false;
         for (path, destination, result) in results {
             match result {
                 Ok(()) => {
@@ -649,13 +650,15 @@ pub(super) async fn materialize(
                     crate::util::style::progress::message(format_args!(
                         "tnpm: skipped optional {path}: {e:#}"
                     ));
-                    selected.remove(&path);
+                    selection_changed |= selected.remove(&path);
                 }
                 Err(e) => return Err(e),
             }
         }
-        retain_reachable(lock, manifest, &mut selected)?;
-        prepared.retain(|path, _| selected.contains(path));
+        if selection_changed {
+            retain_reachable(lock, manifest, &mut selected)?;
+            prepared.retain(|path, _| selected.contains(path));
+        }
         ctx.progress
             .start_many(Phase::Linking, prepared.keys().map(String::as_str));
         // BTree order guarantees parent locations precede their nested packages.
