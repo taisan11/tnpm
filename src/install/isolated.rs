@@ -201,11 +201,7 @@ pub(super) async fn try_install(
         ctx.progress.complete(Phase::Linking, &path);
     }
     finish_links(ctx, root, manifest, lock, selected)?;
-    let mut hidden = lock.clone();
-    hidden.packages.retain(|path, _| selected.contains(path));
-    let mut hidden_value = hidden.value(manifest, true);
-    hidden_value.set("tnpmBuilds", Value::object());
-    crate::fs::write_json(&root.join("node_modules/.tnpm-lock.json"), &hidden_value)?;
+    lock.write_hidden(root, manifest, Some(selected), &Default::default())?;
     if super::materialize_summary(ctx.options) {
         super::summary(ctx.options, "installed", selected.len());
     }

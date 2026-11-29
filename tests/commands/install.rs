@@ -317,6 +317,66 @@ fn lock_only_and_no_save_do_not_modify_unrelated_state() {
 }
 
 #[test]
+fn hidden_lock_preserves_installed_entries_and_excludes_omitted_packages() {
+    for linker in ["hoisted", "isolated"] {
+        let f = Fixture::new();
+        f.single("app", "");
+        f.single("tool", "");
+        f.file(
+            "package.json",
+            r#"{"name":"fixture","version":"1.2.3","dependencies":{"app":"1"},"devDependencies":{"tool":"1"}}"#,
+        );
+        f.ok(&[
+            "install",
+            "--ignore-scripts",
+            "--omit=dev",
+            &format!("--node-linker={linker}"),
+        ]);
+        let lock = fs::read_to_string(f.root.join("tnpm-lock.json")).unwrap();
+        let lock = nojson::RawJson::parse(&lock).unwrap();
+        let packages = lock
+            .value()
+            .to_member("packages")
+            .unwrap()
+            .required()
+            .unwrap();
+        assert!(
+            packages
+                .to_member("node_modules/tool")
+                .unwrap()
+                .optional()
+                .is_some()
+        );
+        let compact = packages
+            .to_member("node_modules/app")
+            .unwrap()
+            .required()
+            .unwrap();
+        let hidden = fs::read_to_string(f.root.join("node_modules/.tnpm-lock.json")).unwrap();
+        let hidden = nojson::RawJson::parse(&hidden).unwrap();
+        let field = |key| hidden.value().to_member(key).unwrap().required().unwrap();
+        assert_eq!(field("name").to_unquoted_string_str().unwrap(), "fixture");
+        assert_eq!(field("version").to_unquoted_string_str().unwrap(), "1.2.3");
+        assert_eq!(field("requires").as_raw_str(), "true");
+        assert_eq!(field("tnpmLockfileVersion").as_raw_str(), "1");
+        assert_eq!(field("tnpmBuilds").to_object().unwrap().count(), 0);
+        let mut packages = field("packages").to_object().unwrap();
+        let (path, app) = packages.next().unwrap();
+        assert_eq!(path.to_unquoted_string_str().unwrap(), "node_modules/app");
+        assert!(packages.next().is_none());
+        for (key, expected) in ["version", "resolved", "integrity"]
+            .into_iter()
+            .zip(compact.to_array().unwrap())
+        {
+            assert_eq!(
+                app.to_member(key).unwrap().required().unwrap().as_raw_str(),
+                expected.as_raw_str()
+            );
+        }
+    }
+}
+
+#[test]
 fn stale_hidden_lock_is_not_trusted() {
     let f = Fixture::new();
     f.file(".npmrc", "package-import-method=copy\n");
