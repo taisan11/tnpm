@@ -483,6 +483,7 @@ pub(super) async fn materialize(
         selected.insert(path.clone());
     }
     retain_reachable(lock, manifest, &mut selected)?;
+    let reachable_count = selected.len();
     profile.mark("validation_ms");
     if ctx.config.get("node-linker") == Some("isolated")
         && super::isolated::try_install(ctx, root, manifest, lock, &mut selected, scripts_enabled)
@@ -660,8 +661,10 @@ pub(super) async fn materialize(
                 Err(e) => return Err(e),
             }
         }
-        retain_reachable(lock, manifest, &mut selected)?;
-        prepared.retain(|path, _| selected.contains(path));
+        if selected.len() != reachable_count {
+            retain_reachable(lock, manifest, &mut selected)?;
+            prepared.retain(|path, _| selected.contains(path));
+        }
         ctx.progress
             .start_many(Phase::Linking, prepared.keys().map(String::as_str));
         // BTree order guarantees parent locations precede their nested packages.
