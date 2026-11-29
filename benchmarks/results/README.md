@@ -7,6 +7,7 @@
 | 対象 | レポート | 生データ |
 | --- | --- | --- |
 | レジストリキャッシュ v2 → v3 | [cache-v3.md](cache-v3.md) | [cache-v3.json](cache-v3.json) |
+| 既存 lockfile の再利用 | [lockfile-reuse.md](lockfile-reuse.md) | レポート内に再現手順 |
 | 依存グラフのデータ配置 | [graph-layout.md](graph-layout.md) | [lockfile 処理](graph-layout.json) / [no-op](graph-layout-noop.json) |
 
 ## CLI / install

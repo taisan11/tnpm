@@ -494,6 +494,26 @@ impl Lockfile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_lock_reuse_leaves_entries_available_for_resolution() {
+        let manifest = Value::parse(r#"{"dependencies":{"app":"1"}}"#).unwrap();
+        let mut lock = Lockfile {
+            packages: BTreeMap::from([
+                (String::new(), root_entry(&manifest)),
+                (
+                    "node_modules/app".into(),
+                    Value::parse(
+                        r#"{"version":"1.0.0","dev":true,"dependencies":{"missing":"1"}}"#,
+                    )
+                    .unwrap(),
+                ),
+            ]),
+        };
+        let entries = lock.packages.clone();
+        assert!(lock.reuse(&manifest, PeerPolicy::default()).is_err());
+        assert_eq!(lock.packages, entries);
+    }
     #[test]
     fn paths_are_confined_to_node_modules() {
         for p in [
