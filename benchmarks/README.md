@@ -26,6 +26,8 @@ benchmarks/
 例: `npm --prefix benchmarks run bench:cache -- --before=/absolute/path/to/baseline`。下記の `node benchmarks/NAME.mjs` でも従来どおり実行できます。
 各 runner の引数・測定順・統計・結果保存先は整理前から変更していません。[結果の索引](results/README.md)。
 
+tarball の展開を比較する場合は [archive の計測手順](results/archive-zlib-rs.md) を参照してください。実パッケージの取得は準備時だけで、計測中は loopback を使います。
+
 ## ビルドと通常実行
 
 ```sh

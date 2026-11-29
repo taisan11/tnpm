@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | レジストリキャッシュ v2 → v3 | [cache-v3.md](cache-v3.md) | [cache-v3.json](cache-v3.json) |
 | 依存グラフのデータ配置 | [graph-layout.md](graph-layout.md) | [lockfile 処理](graph-layout.json) / [no-op](graph-layout-noop.json) |
+| gzip バックエンド | [archive-zlib-rs.md](archive-zlib-rs.md) | [サンプル](archive-zlib-rs.json) |
 | インストール済みツリーの hidden lock | [hidden-lock.md](hidden-lock.md) | [合成グラフ](hidden-lock-graph.json) / [実パッケージ](hidden-lock-real.json) |
 
 ## CLI / install
