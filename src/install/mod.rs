@@ -88,14 +88,7 @@ async fn runtime_package_inner(
     } else {
         Lockfile::read(&root)?
     };
-    let lock = resolve(
-        &ctx,
-        &manifest,
-        old.as_ref(),
-        options.no_cache,
-        FxHashMap::default(),
-    )
-    .await?;
+    let lock = resolve(&ctx, &manifest, old, options.no_cache, FxHashMap::default()).await?;
     lock.write(&root, &manifest)?;
     materialize(&ctx, &root, &manifest, &lock, false)
         .await
@@ -395,7 +388,7 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
     let lock = resolve(
         &ctx,
         &effective,
-        old.as_ref(),
+        old,
         options.command == "update"
             || (options.command == "install" && !options.arguments.is_empty()),
         memo,
@@ -429,7 +422,6 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
         report::print(options, before, &tree::snapshot(&ctx, root)?);
     }
     drop(lock);
-    drop(old);
     drop(effective);
     drop(manifest);
     profile.mark("data_drop_ms");
@@ -655,7 +647,7 @@ async fn exec(ctx: &Context<'_>, root: &Path) -> Result<()> {
     } else {
         Lockfile::read(&cache_root)?
     };
-    let lock = resolve(ctx, &manifest, old.as_ref(), false, FxHashMap::default()).await?;
+    let lock = resolve(ctx, &manifest, old, false, FxHashMap::default()).await?;
     lock.write(&cache_root, &manifest)?;
     materialize(ctx, &cache_root, &manifest, &lock, false).await?;
     let extra = cache_root.join("node_modules/.bin");

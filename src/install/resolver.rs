@@ -169,7 +169,7 @@ fn preserves_dependencies(
 pub(super) async fn resolve(
     ctx: &Context<'_>,
     manifest: &Value,
-    old: Option<&Lockfile>,
+    mut old: Option<Lockfile>,
     update: bool,
     mut memo: FxHashMap<(String, String), Value>,
 ) -> Result<Lockfile> {
@@ -179,7 +179,7 @@ pub(super) async fn resolve(
     // Workspace and file: sources can change without the root manifest, so they
     // always re-resolve. Git/tarball locks are pinned and may be reused.
     let sources_reusable = manifest.get("workspaces").is_none()
-        && old.is_some_and(|lock| {
+        && old.as_ref().is_some_and(|lock| {
             lock.packages.values().all(|entry| {
                 entry.str("tnpmSpec").is_none_or(|spec| {
                     super::sources::is_git(spec) || super::sources::is_tarball(spec)
@@ -189,18 +189,17 @@ pub(super) async fn resolve(
     let policy = ctx.peer_policy();
     if !update
         && sources_reusable
-        && let Some(old) = old
-        && old.validate_root(manifest).is_ok()
+        && let Some(lock) = old.as_mut()
+        && lock.validate_root(manifest).is_ok()
+        && let Ok(used) = lock.reuse(manifest, policy)
     {
-        let mut lock = old.clone();
-        if let Ok(used) = lock.reuse(manifest, policy) {
-            lock.packages
-                .retain(|p, _| p.is_empty() || used.contains(p));
-            lock.packages
-                .insert("".into(), lockfile::root_entry(manifest));
-            return Ok(lock);
-        }
+        lock.packages
+            .retain(|p, _| p.is_empty() || used.contains(p));
+        lock.packages
+            .insert("".into(), lockfile::root_entry(manifest));
+        return Ok(old.unwrap());
     }
+    let old = old.as_ref();
     profile.mark("lock_reuse_ms");
     let mut lock = Lockfile::default();
     lock.packages
