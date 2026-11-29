@@ -477,6 +477,7 @@ pub(super) async fn materialize(
         selected.insert(path.clone());
     }
     retain_reachable(lock, manifest, &mut selected)?;
+    let reachable_count = selected.len();
     profile.mark("validation_ms");
     if ctx.config.get("node-linker") == Some("isolated")
         && super::isolated::try_install(ctx, root, manifest, lock, &mut selected, scripts_enabled)
@@ -640,7 +641,6 @@ pub(super) async fn materialize(
         .await;
         profile.mark("prepare_ms");
         let mut prepared = BTreeMap::new();
-        let mut selection_changed = false;
         for (path, destination, result) in results {
             match result {
                 Ok(()) => {
@@ -650,12 +650,12 @@ pub(super) async fn materialize(
                     crate::util::style::progress::message(format_args!(
                         "tnpm: skipped optional {path}: {e:#}"
                     ));
-                    selection_changed |= selected.remove(&path);
+                    selected.remove(&path);
                 }
                 Err(e) => return Err(e),
             }
         }
-        if selection_changed {
+        if selected.len() != reachable_count {
             retain_reachable(lock, manifest, &mut selected)?;
             prepared.retain(|path, _| selected.contains(path));
         }

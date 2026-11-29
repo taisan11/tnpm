@@ -210,6 +210,37 @@ fn isolated_hooks_run_before_linking_even_when_pristine_indices_exist() {
 }
 
 #[test]
+fn isolated_hook_fallback_prunes_dependencies_of_missing_optional_payload() {
+    let f = Fixture::new();
+    f.single("a-optional", r#", "dependencies":{"orphan":"1"}"#);
+    f.single("orphan", "");
+    f.single(
+        "z-trusted",
+        r#", "scripts":{"install":"echo built > built.txt"}"#,
+    );
+    f.file(
+        "package.json",
+        r#"{"dependencies":{"orphan":"1","z-trusted":"1"}}"#,
+    );
+    f.ok(&["install", "--node-linker=hoisted", "--ignore-scripts"]);
+    fs::remove_dir_all(f.root.join("node_modules")).unwrap();
+    f.file(
+        "package.json",
+        r#"{"dependencies":{"z-trusted":"1"},"optionalDependencies":{"a-optional":"1"},"trustedDependencies":["z-trusted"]}"#,
+    );
+    f.ok(&["install", "--package-lock-only", "--ignore-scripts"]);
+
+    let out = f.invoke(&["install", "--node-linker=isolated", "--offline"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("ENOTCACHED"), "{stderr}");
+    assert!(f.root.join("node_modules/z-trusted/built.txt").is_file());
+    let hidden = fs::read_to_string(f.root.join("node_modules/.tnpm-lock.json")).unwrap();
+    assert!(!hidden.contains("node_modules/a-optional"), "{hidden}");
+    assert!(!hidden.contains("node_modules/orphan"), "{hidden}");
+}
+
+#[test]
 fn isolated_empty_graph_and_invalid_index_paths() {
     let f = Fixture::new();
     f.file("package.json", "{}");
