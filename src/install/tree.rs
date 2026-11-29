@@ -1,7 +1,7 @@
 //! Installed-tree scanning, safe mutation, binary links, and lifecycle execution.
 use super::{CONCURRENCY, context::Context, flag, store, summary};
 use crate::{
-    fs::{unique, write_json},
+    fs::unique,
     json::Value,
     lockfile::{self, Lockfile},
     manifest, scripts,
@@ -9,6 +9,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result, bail};
 use futures_util::{StreamExt, stream};
+use nojson::RawJson;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fs,
@@ -20,12 +21,17 @@ use store::{
 };
 
 fn build_state(root: &Path) -> BTreeMap<String, Value> {
-    fs::read_to_string(root.join("node_modules/.tnpm-lock.json"))
-        .ok()
-        .and_then(|text| Value::parse(&text).ok())
-        .and_then(|value| value.get("tnpmBuilds").cloned())
-        .map(|value| value.members().iter().cloned().collect())
-        .unwrap_or_default()
+    let read = || {
+        let text = fs::read_to_string(root.join("node_modules/.tnpm-lock.json")).ok()?;
+        let raw = RawJson::parse(&text).ok()?;
+        let builds = raw.value().to_member("tnpmBuilds").ok()?.optional()?;
+        builds
+            .to_object()
+            .ok()?
+            .map(|(path, value)| Some((path.try_into().ok()?, Value::from_raw(value).ok()?)))
+            .collect::<Option<BTreeMap<_, _>>>()
+    };
+    read().unwrap_or_default()
 }
 
 fn build_fingerprint(entry: &Value, data: &Value, directory: &Path) -> Value {
@@ -787,14 +793,10 @@ pub(super) async fn materialize(
             super::isolated::convert(ctx, root, manifest, lock, &selected)?;
         }
         profile.mark("hooks_ms");
-        let mut hidden = lock.clone();
-        hidden.packages.retain(|path, _| selected.contains(path));
         builds.retain(|path, _| {
             selected.contains(path) && (scripts_enabled || !changed.contains(path))
         });
-        let mut hidden_value = hidden.value(manifest, true);
-        hidden_value.set("tnpmBuilds", Value::Object(builds.into_iter().collect()));
-        write_json(&root.join("node_modules/.tnpm-lock.json"), &hidden_value)?;
+        lock.write_hidden(root, manifest, Some(&selected), &builds)?;
         profile.mark("hidden_lock_ms");
         Ok(())
     }
@@ -906,9 +908,7 @@ pub(super) fn rebuild(ctx: &Context<'_>, root: &Path) -> Result<()> {
     let paths = refreshed.packages.keys().cloned().collect();
     link_bins(ctx, root, &paths, &refreshed)?;
     builds.retain(|path, _| refreshed.packages.contains_key(path));
-    let mut hidden = refreshed.value(&project, true);
-    hidden.set("tnpmBuilds", Value::Object(builds.into_iter().collect()));
-    write_json(&root.join("node_modules/.tnpm-lock.json"), &hidden)?;
+    refreshed.write_hidden(root, &project, None, &builds)?;
     summary(ctx.options, "rebuilt", count);
     Ok(())
 }
