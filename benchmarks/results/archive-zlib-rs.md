@@ -18,3 +18,5 @@ node benchmarks/archive.mjs --before=/path/to/baseline --after=target/release/tn
 ```
 
 各 21 サンプル・2 回ウォームアップ、別の HOME、実行順を交互。cold では tnpm キャッシュと `node_modules` を消し、lock なしの条件だけ lockfile も消す。warm は `node_modules` のみ消して `--offline`。全条件で `--ignore-scripts`。取得準備・削除・検証は計測外。各回で HTTP 回数、インストールされたバージョン、同じ lockfile を検証する。OS のファイルキャッシュは warm。公開 npm の通信レイテンシを含む改善率ではない。
+
+上表はレジストリメタデータのキャッシュ書き込みを許可した初回の測定。現行のスクリプトは、Windows でレジストリキャッシュが一時 HOME の外になるため、実行ごとに別のメタデータ URL を使い、`Cache-Control: no-store` を返す。抽出済みキャッシュは引き続き一時 HOME に隔離する。

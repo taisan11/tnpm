@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -26,11 +26,12 @@ const archives = await Promise.all([['typescript', '5.9.3'], ['lodash', '4.17.21
 }));
 
 const root = await mkdtemp(join(tmpdir(), 'tnpm-archive-'));
+const metadataPath = `meta-${randomUUID()}`;
 let requests = 0;
 const server = createServer((request, response) => {
   const [, kind, name] = request.url.split('/');
   const archive = archives.find(archive => archive.name === name);
-  if (!archive || !['meta', 'tar'].includes(kind)) {
+  if (!archive || (kind !== metadataPath && kind !== 'tar')) {
     response.writeHead(404).end();
     return;
   }
@@ -40,7 +41,7 @@ const server = createServer((request, response) => {
     response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': payload.length }).end(payload);
   } else {
     const tarball = `http://127.0.0.1:${server.address().port}/tar/${name}`;
-    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+    response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({
       name, 'dist-tags': { latest: version }, versions: { [version]: { name, version, dist: { integrity, tarball } } },
     }));
   }
@@ -57,7 +58,7 @@ try {
       name: 'archive-benchmark', dependencies: Object.fromEntries(archives.map(({ name, version }) => [name, version])),
     }));
     const env = { ...isolatedEnvironment(home), TNPM_PROFILE: '1',
-      npm_config_registry: `http://127.0.0.1:${server.address().port}/meta/` };
+      npm_config_registry: `http://127.0.0.1:${server.address().port}/${metadataPath}/` };
     fixtures[tool] = { home, cwd, binary, env };
   }
   let canonicalLock;
