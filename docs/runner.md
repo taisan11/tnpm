@@ -6,9 +6,18 @@
 tnpm run build -- --watch
 tnpm run ./src/main.ts -- --port 3000
 tnpm run ./src/main.js
+tnpm run --engine=bun ./src/main.ts
 ```
 
+## エンジンの選択
+
+`--engine=node` / `--engine=bun`、`.npmrc` の `engine=node` / `engine=bun`（または `npm_config_engine`）、`package.json` の `engines` の順に優先します。`{"engines":{"bun":">=1.0.0"}}` のように Bun のバージョン範囲だけを指定すると Bun を使い、`node` も指定されている場合や指定がない場合は Node.js が既定です。`run` / `exec` / `create` では `--engine` をスクリプト名やコマンド名より前に指定してください。
+
+Bun を選択するには PATH 上に Bun が必要です。ファイルの直接実行では、tnpm の Node.js 用ローダーを使わず、Bun 自身の変換・モジュール解決を使います（Bun の依存自動インストールは無効）。名前付きスクリプト、lifecycle フック、`exec` / `create` ではシステムのシェルを引き続き使い、PATH 経由の `node`（`#!/usr/bin/env node` の bin を含む）を Bun に切り替えます。install / rebuild 時の依存フックもプロジェクトで選択したエンジンを使います。絶対パスで指定した実行ファイルや tnpm の外で実行した bin は変更しません。
+
 ## ファイルの直接実行
+
+以下は Node.js エンジンの動作です。
 
 Node.js 22.15 以降（Node 23 系は 23.5 以降）をインストールしてください。Oxc の Rust 製変換器・リゾルバと CommonJS 変換は tnpm に組み込まれており、npm の loader パッケージは不要です。tnpm は独自の同期モジュールフックを付けて Node を起動し、変換や未解決の import にはブリッジを呼び出し、実行自体は Node に任せます。TypeScript は変換のみで、型検査は行いません。必要に応じて別の型検査器を実行してください。
 

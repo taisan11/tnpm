@@ -1,4 +1,6 @@
-use crate::{cli::Options, config::Config, json::Value, manifest, semver::Version};
+use crate::{
+    cli::Options, config::Config, engine::Engine, json::Value, manifest, scripts, semver::Version,
+};
 use anyhow::{Context, Result, bail};
 use std::{fs, path::Path, process::Command};
 
@@ -14,17 +16,18 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?.trim().into())
 }
 
-fn lifecycle(root: &Path, manifest: &Value, event: &str, version: &str) -> Result<()> {
+fn lifecycle(
+    root: &Path,
+    manifest: &Value,
+    event: &str,
+    version: &str,
+    engine: Engine,
+) -> Result<()> {
     let Some(script) = manifest.get("scripts").and_then(|s| s.str(event)) else {
         return Ok(());
     };
-    let mut paths: Vec<_> = root
-        .ancestors()
-        .map(|p| p.join("node_modules/.bin"))
-        .collect();
-    paths.extend(std::env::split_paths(
-        &std::env::var_os("PATH").unwrap_or_default(),
-    ));
+    let shim = engine.shim()?;
+    let paths = scripts::script_paths(root, shim.as_ref(), None);
     #[cfg(not(windows))]
     let mut command = {
         let mut c = Command::new("sh");
@@ -151,13 +154,14 @@ pub fn run(root: &Path, options: &Options, config: &Config) -> Result<()> {
             bail!("Git tag already exists: {tag}");
         }
     }
+    let engine = Engine::select(config, Some(&manifest));
     let scripts = !options.ignore_scripts && !config.enabled("ignore-scripts");
     if scripts {
-        lifecycle(root, &manifest, "preversion", current)?;
+        lifecycle(root, &manifest, "preversion", current, engine)?;
     }
     update_files(root, &version)?;
     if scripts {
-        lifecycle(root, &manifest, "version", &version)?;
+        lifecycle(root, &manifest, "version", &version, engine)?;
     }
     if do_git {
         let mut args = vec!["add", "--", "package.json"];
@@ -169,7 +173,7 @@ pub fn run(root: &Path, options: &Options, config: &Config) -> Result<()> {
         git(root, &["tag", "-a", &tag, "-m", &tag])?;
     }
     if scripts {
-        lifecycle(root, &manifest, "postversion", &version)?;
+        lifecycle(root, &manifest, "postversion", &version, engine)?;
     }
     if options.json {
         println!("{}", Value::from(version.as_str()).pretty());

@@ -3,6 +3,7 @@ mod commonjs;
 mod oxc;
 mod remote;
 
+use crate::engine::Engine as Runtime;
 use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
@@ -104,9 +105,25 @@ pub fn run(
     args: &[String],
     options: &crate::cli::Options,
     config: &crate::config::Config,
+    engine: Runtime,
 ) -> Result<()> {
     if !entry.is_file() {
         bail!("runner entry not found: {}", entry.display());
+    }
+    if engine == Runtime::Bun {
+        let shim = engine.shim()?;
+        let status = Command::new(Runtime::bun_path()?)
+            .current_dir(cwd)
+            .args(["run", "--no-install", "--"])
+            .arg(entry)
+            .args(args)
+            .env(
+                "PATH",
+                env::join_paths(crate::scripts::script_paths(cwd, shim.as_ref(), None))?,
+            )
+            .status()
+            .context("could not start Bun (required by the bun engine)")?;
+        return crate::scripts::check(status).context("runner failed");
     }
     let source = STANDARD.encode(include_bytes!("loader.mjs"));
     let settings = remote::settings(cwd, options, config)?;

@@ -27,6 +27,7 @@ tnpm alias delete                # tnpm が追加したエイリアス設定を�
 tnpm prune --omit=dev            # 余剰依存・開発専用依存を削除
 tnpm prune --all                 # node_modules 全体を削除（-a も可）
 tnpm run build -- --watch        # prebuild / build / postbuild
+tnpm run --engine=bun ./main.ts  # Bun で実行（詳細はランナーを参照）
 tnpm x tsc --version             # ローカル bin、なければパッケージを取得
 tnpm exec --package=typescript -- tsc --version
 tnpm init my-app                 # my-app/package.json を初期化（通信なし）
@@ -81,6 +82,7 @@ tnpm cache rm                     # tnpm の全キャッシュを削除
 - Windows では `tnpm.exe` と同じディレクトリに `npm.cmd` / `npm.ps1` と復元用ファイルを作成し、ユーザー PATH の先頭に移します。管理者権限は不要です。既存ファイルは上書きせず、削除時には作成したファイルだけを消します。PATH が作成後に変更されていなければ元に戻し、変更済みならそのまま残します。システム PATH はユーザー PATH より優先されるため、システム PATH 内の npm やシェルのエイリアスが優先される場合があります。PowerShell の実行ポリシーによっては `npm.ps1` を実行できません。変更後は新しいターミナルを開いてください。元の npm 本体は変更せず、tnpm は npm の完全互換ではありません。
 - `run [SCRIPT] [-- ARGS...]`: 省略時はスクリプト一覧。祖先の `node_modules/.bin` を PATH に追加し、pre/post フック、`--if-present`、子プロセスの終了コードをサポート。`--ignore-scripts` は pre/post のみ無効化し、明示したスクリプトは実行します。スクリプト名より後の引数は tnpm のオプションとして解釈しません。
 - `exec` / `x`: ローカル bin を優先し、なければ `~/.tnpm/exec/` に隔離して自動取得・実行。`--package`（複数可）、`--call` / `-c` をサポート。確認プロンプトはなく `--yes` は互換フラグです。実行パッケージはキャッシュに固定し、`--no-cache` で再解決できます。
+- `--engine <node|bun>`: `package.json` の `engines` や `.npmrc` の設定を上書きします。[エンジンの選択](runner.md#エンジンの選択)を参照してください。
 - `init [PATH] [-y]`: PATH は必ずローカルの作成先ディレクトリです（省略時は現在地）。必要ならディレクトリを作成し、package.json の既定値を補完し、既存のフィールドを維持します。`--prefix` 指定時の相対 PATH はその配下です。パッケージ取得や `create-*` 実行は行いません。
 - `create NAME [ARGS...]`: `create-NAME` を取得・実行する独立したコマンドです。バージョン・タグ・スコープ付きパッケージを指定でき、NAME より後の引数は initializer へそのまま転送します（`--` は省略可）。tnpm 自体のオプションは NAME より前に指定します。NAME は必須で、`init` へのフォールバックはありません。
 - `outdated` の通常表示は枠付き・端末上では色付きの表です。`--plain` は従来の枠なし・色なし形式、`--json` は JSON です。色は `colored` を使用し、リダイレクト時は既定で無効、`NO_COLOR` でも無効化できます。

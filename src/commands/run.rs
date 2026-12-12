@@ -1,9 +1,10 @@
-use crate::{cli::Options, config::Config, json::Value, manifest, scripts};
+use crate::{cli::Options, config::Config, engine::Engine, json::Value, manifest, scripts};
 use anyhow::{Context, Result, bail};
 use std::{env, path::Path};
 
 pub fn run(root: &Path, options: &Options, config: &Config) -> Result<()> {
     let manifest = manifest::read(root)?;
+    let engine = Engine::select(config, manifest.as_ref());
     let scripts = manifest
         .as_ref()
         .and_then(|manifest| manifest.get("scripts"))
@@ -38,7 +39,7 @@ pub fn run(root: &Path, options: &Options, config: &Config) -> Result<()> {
                 env::current_dir().context("could not determine current directory")?
             };
             let entry = cwd.join(event);
-            return crate::runner::run(&cwd, &entry, &args, options, config);
+            return crate::runner::run(&cwd, &entry, &args, options, config, engine);
         }
         manifest.as_ref().context("package.json not found")?;
         if options.if_present {
@@ -51,11 +52,11 @@ pub fn run(root: &Path, options: &Options, config: &Config) -> Result<()> {
     let tool_bin = shim.as_ref().map(|temp| temp.path());
     let hooks = !options.ignore_scripts && !config.enabled("ignore-scripts");
     if hooks {
-        scripts::lifecycle_with_bin(root, manifest, &format!("pre{event}"), tool_bin)?;
+        scripts::lifecycle_with_bin(root, manifest, &format!("pre{event}"), tool_bin, engine)?;
     }
-    scripts::command(root, manifest, event, text, &args, tool_bin)?;
+    scripts::command(root, manifest, event, text, &args, tool_bin, engine)?;
     if hooks {
-        scripts::lifecycle_with_bin(root, manifest, &format!("post{event}"), tool_bin)?;
+        scripts::lifecycle_with_bin(root, manifest, &format!("post{event}"), tool_bin, engine)?;
     }
     Ok(())
 }

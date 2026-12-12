@@ -1,4 +1,4 @@
-use crate::{cli::Options, json::Value};
+use crate::{cli::Options, engine::Engine, json::Value};
 use anyhow::{Context, Result, bail};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -133,6 +133,16 @@ impl Config {
         if let Some(linker) = &options.node_linker {
             config.set("node-linker".into(), linker.clone());
         }
+        if let Some(engine) = options.engine {
+            let name = match engine {
+                Engine::Node => "node",
+                Engine::Bun => "bun",
+            };
+            config.set("engine".into(), name.into());
+        }
+        if let Some(engine) = config.get("engine") {
+            Engine::parse(engine)?;
+        }
         if let Some(store_dir) = &options.store_dir {
             config.set("store-dir".into(), store_dir.display().to_string());
         }
@@ -241,6 +251,11 @@ impl Config {
 
     pub fn get(&self, key: &str) -> Option<&str> {
         self.values.get(key).map(String::as_str)
+    }
+
+    pub fn engine(&self) -> Option<Engine> {
+        self.get("engine")
+            .map(|value| Engine::parse(value).expect("validated engine"))
     }
 
     pub fn enabled(&self, key: &str) -> bool {

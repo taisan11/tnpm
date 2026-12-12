@@ -34,7 +34,7 @@ fn build_state(root: &Path) -> BTreeMap<String, Value> {
     read().unwrap_or_default()
 }
 
-fn build_fingerprint(entry: &Value, data: &Value, directory: &Path) -> Value {
+fn build_fingerprint(ctx: &Context<'_>, entry: &Value, data: &Value, directory: &Path) -> Value {
     let mut value = lockfile::copy_fields(entry, &["name", "version", "resolved", "integrity"]);
     value.set(
         "scripts",
@@ -44,6 +44,9 @@ fn build_fingerprint(entry: &Value, data: &Value, directory: &Path) -> Value {
         "native",
         Value::Bool(scripts::implicit_native(directory, data)),
     );
+    if ctx.engine == crate::engine::Engine::Bun {
+        value.set("engine", Value::from("bun"));
+    }
     value
 }
 
@@ -747,7 +750,8 @@ pub(super) async fn materialize(
                         builds.remove(path);
                         continue;
                     }
-                    let fingerprint = build_fingerprint(&lock.packages[path], &data, &directory);
+                    let fingerprint =
+                        build_fingerprint(ctx, &lock.packages[path], &data, &directory);
                     if !changed.contains(path) && builds.get(path) == Some(&fingerprint) {
                         continue;
                     }
@@ -896,7 +900,10 @@ pub(super) fn rebuild(ctx: &Context<'_>, root: &Path) -> Result<()> {
                 }
                 ctx.lifecycle(&directory, &data, event)?;
             }
-            builds.insert(path.clone(), build_fingerprint(entry, &data, &directory));
+            builds.insert(
+                path.clone(),
+                build_fingerprint(ctx, entry, &data, &directory),
+            );
             count += 1;
         }
     }

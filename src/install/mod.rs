@@ -76,7 +76,7 @@ async fn runtime_package_inner(
     isolated.passthrough.clear();
     isolated.workspace.clear();
     isolated.workspaces = false;
-    let ctx = Context::new(&isolated, config);
+    let ctx = Context::new(&isolated, config, None);
     *ctx.source_root.borrow_mut() = fs::canonicalize(&root)?;
     let mut manifest = Value::object();
     manifest.set("name", Value::from("tnpm-runner-import"));
@@ -163,13 +163,14 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
     if (options.offline || config.enabled("offline")) && options.no_cache {
         bail!("--offline and --no-cache cannot be combined");
     }
-    let ctx = Context::new(options, config);
+    let project = manifest::read(root)?;
+    let ctx = Context::new(options, config, project.as_ref());
     *ctx.source_root.borrow_mut() = fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
-    if let Some(data) = manifest::read(root)? {
-        *ctx.workspaces.borrow_mut() = crate::workspaces::discover(root, &data)?;
+    if let Some(data) = &project {
+        *ctx.workspaces.borrow_mut() = crate::workspaces::discover(root, data)?;
     }
     match options.command.as_str() {
-        "exec" | "create" => return exec(&ctx, root).await,
+        "exec" | "create" => return exec(&ctx, root, project).await,
         "outdated" => return outdated(&ctx, root).await,
         "prune" => return tree::prune(&ctx, root),
         "rebuild" => return tree::rebuild(&ctx, root),
@@ -182,7 +183,7 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
     if options.command == "ci" && (!options.arguments.is_empty() || options.lock_only) {
         bail!("ci accepts neither packages nor --package-lock-only");
     }
-    let mut manifest = manifest::read(root)?.unwrap_or_else(Value::object);
+    let mut manifest = project.unwrap_or_else(Value::object);
     trust::Trust::new(&manifest, options)?;
     overrides::validate(&manifest)?;
     if options.command == "ci" && !root.join("package.json").is_file() {
@@ -556,7 +557,7 @@ async fn outdated(ctx: &Context<'_>, root: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn exec(ctx: &Context<'_>, root: &Path) -> Result<()> {
+async fn exec(ctx: &Context<'_>, root: &Path, project: Option<Value>) -> Result<()> {
     let initializer = ctx.options.command == "create";
     let mut args = ctx.options.arguments.clone();
     args.extend(ctx.options.passthrough.clone());
@@ -585,11 +586,12 @@ async fn exec(ctx: &Context<'_>, root: &Path) -> Result<()> {
     {
         return scripts::command(
             root,
-            &manifest::read(root)?.unwrap_or_else(Value::object),
+            &project.unwrap_or_else(Value::object),
             "exec",
             call,
             &args,
             None,
+            ctx.engine,
         );
     }
     if requested.is_empty() {
@@ -599,11 +601,12 @@ async fn exec(ctx: &Context<'_>, root: &Path) -> Result<()> {
         if !initializer && let Some(bin) = scripts::local_bin(root, spec) {
             return scripts::command(
                 root,
-                &manifest::read(root)?.unwrap_or_else(Value::object),
+                &project.unwrap_or_else(Value::object),
                 "exec",
                 &scripts::quote(&bin.to_string_lossy()),
                 &args[1..],
                 None,
+                ctx.engine,
             );
         }
         requested.push(spec.clone());
@@ -620,8 +623,9 @@ async fn exec(ctx: &Context<'_>, root: &Path) -> Result<()> {
     fs::create_dir_all(&cache_root)?;
     let mut manifest = Value::object();
     manifest.set("name", Value::from("tnpm-exec"));
-    if let Some(project) = manifest::read(root)?
-        && let Some(trusted) = project.get("trustedDependencies")
+    if let Some(trusted) = project
+        .as_ref()
+        .and_then(|data| data.get("trustedDependencies"))
     {
         manifest.set("trustedDependencies", trusted.clone());
     }
@@ -652,7 +656,15 @@ async fn exec(ctx: &Context<'_>, root: &Path) -> Result<()> {
     materialize(ctx, &cache_root, &manifest, &lock, false).await?;
     let extra = cache_root.join("node_modules/.bin");
     if let Some(call) = &ctx.options.call {
-        return scripts::command(root, &manifest, "exec", call, &args, Some(&extra));
+        return scripts::command(
+            root,
+            &manifest,
+            "exec",
+            call,
+            &args,
+            Some(&extra),
+            ctx.engine,
+        );
     }
     let binary = if ctx.options.exec_packages.is_empty() || initializer {
         let name = if requested[0].starts_with("jsr:") {
@@ -692,5 +704,6 @@ async fn exec(ctx: &Context<'_>, root: &Path) -> Result<()> {
         &scripts::quote(&binary),
         forwarded,
         Some(&extra),
+        ctx.engine,
     )
 }
