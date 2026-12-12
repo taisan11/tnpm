@@ -94,6 +94,14 @@ pub(crate) async fn run(root: &Path, options: &Options, config: &Config) -> Resu
         options.registry.as_deref().or_else(|| setting("registry")),
     )?;
     if !dry_run {
+        if scripts_enabled
+            && engine == Runtime::Bun
+            && ["publish", "postpublish"]
+                .iter()
+                .any(|event| data.get("scripts").and_then(|s| s.str(event)).is_some())
+        {
+            Runtime::bun_path()?;
+        }
         registry::require_auth(config, &url)?;
         let body = metadata(&data, &packed, &url, tag, access);
         let response =

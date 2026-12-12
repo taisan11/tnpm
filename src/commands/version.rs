@@ -157,6 +157,13 @@ pub fn run(root: &Path, options: &Options, config: &Config) -> Result<()> {
     let engine = Engine::select(config, Some(&manifest));
     let scripts = !options.ignore_scripts && !config.enabled("ignore-scripts");
     if scripts {
+        if engine == Engine::Bun
+            && ["version", "postversion"]
+                .iter()
+                .any(|event| manifest.get("scripts").and_then(|s| s.str(event)).is_some())
+        {
+            Engine::bun_path()?;
+        }
         lifecycle(root, &manifest, "preversion", current, engine)?;
     }
     update_files(root, &version)?;
