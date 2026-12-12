@@ -143,4 +143,27 @@ mod unix {
         );
         run(&f, &path, &["install", "--engine-strict", "--engine=node"]);
     }
+
+    #[test]
+    fn failed_bun_engine_check_preserves_an_isolated_install() {
+        let (f, path) = fixture();
+        f.single("app", r#", "engines":{"bun":">=2.0.0"}"#);
+        f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
+        run(&f, &path, &["install", "--node-linker=isolated"]);
+        assert!(f.root.join("node_modules/.tnpm-layout").is_file());
+        f.file(
+            "package.json",
+            r#"{"engines":{"bun":">=1.0.0"},"dependencies":{"app":"1"}}"#,
+        );
+        let output = f
+            .command()
+            .env("PATH", &path)
+            .args(["install", "--engine-strict", "--node-linker=isolated"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("requires bun@>=2.0.0"));
+        assert!(f.root.join("node_modules/.tnpm-layout").is_file());
+        assert!(f.root.join("node_modules/app/package.json").is_file());
+    }
 }

@@ -434,6 +434,32 @@ pub(super) async fn materialize(
 ) -> Result<()> {
     let mut profile = crate::profile::Profile::new("materialize");
     ctx.warn_peers(lock);
+    super::platform::engines(ctx, manifest, "root")?;
+    if !super::platform::compatible(manifest) {
+        bail!("EBADPLATFORM: unsupported OS/CPU/libc for root");
+    }
+    let scripts_enabled = !ctx.options.ignore_scripts && !ctx.config.enabled("ignore-scripts");
+    let trust = super::trust::Trust::new(manifest, ctx.options)?;
+    let mut selected = BTreeSet::new();
+    for (path, entry) in &lock.packages {
+        if path.is_empty() || ctx.omit(entry) {
+            continue;
+        }
+        if !super::platform::compatible(entry) {
+            if flag(entry, "optional") {
+                continue;
+            }
+            bail!("EBADPLATFORM: unsupported OS/CPU/libc for {path}");
+        }
+        if let Err(error) = super::platform::engines(ctx, entry, path) {
+            if flag(entry, "optional") {
+                continue;
+            }
+            return Err(error);
+        }
+        selected.insert(path.clone());
+    }
+    retain_reachable(lock, manifest, &mut selected)?;
     let was_isolated = super::isolated::active(root);
     if was_isolated {
         // An isolated graph cannot be scanned or mutated as a hoisted tree.
@@ -455,37 +481,11 @@ pub(super) async fn materialize(
             super::sources::workspace_target(ctx, &lock.packages[path])?;
         }
     }
-    super::platform::engines(ctx, manifest, "root")?;
-    if !super::platform::compatible(manifest) {
-        bail!("EBADPLATFORM: unsupported OS/CPU/libc for root");
-    }
-    let scripts_enabled = !ctx.options.ignore_scripts && !ctx.config.enabled("ignore-scripts");
-    let trust = super::trust::Trust::new(manifest, ctx.options)?;
     let mut builds = if clean {
         BTreeMap::new()
     } else {
         build_state(root)
     };
-    let mut selected = BTreeSet::new();
-    for (path, entry) in &lock.packages {
-        if path.is_empty() || ctx.omit(entry) {
-            continue;
-        }
-        if !super::platform::compatible(entry) {
-            if flag(entry, "optional") {
-                continue;
-            }
-            bail!("EBADPLATFORM: unsupported OS/CPU/libc for {path}");
-        }
-        if let Err(error) = super::platform::engines(ctx, entry, path) {
-            if flag(entry, "optional") {
-                continue;
-            }
-            return Err(error);
-        }
-        selected.insert(path.clone());
-    }
-    retain_reachable(lock, manifest, &mut selected)?;
     let reachable_count = selected.len();
     profile.mark("validation_ms");
     if ctx.config.get("node-linker") == Some("isolated")
