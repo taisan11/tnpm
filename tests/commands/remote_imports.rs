@@ -372,6 +372,18 @@ fn remote_modules_can_import_jsr_and_npm_protocol_dependencies() {
 }
 
 #[test]
+fn node_override_applies_to_strict_runner_imports() {
+    let f = Fixture::new();
+    f.single("plain", r#", "engines":{"bun":"<0.0.1"}"#);
+    f.file(".npmrc", "engine=bun\nengine-strict=true\n");
+    f.file(
+        "entry.mjs",
+        "import value from 'npm:plain@1'; console.log(value);",
+    );
+    assert_eq!(f.ok(&["run", "--engine=node", "entry.mjs"]), "42\n");
+}
+
+#[test]
 fn remote_bare_imports_invalid_jsr_subpaths_and_bad_package_integrity_fail_clearly() {
     let f = Fixture::new();
     jsr_packages(&f);

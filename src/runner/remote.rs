@@ -1,5 +1,5 @@
 //! URL modules and isolated npm/JSR imports for the synchronous Node loader bridge.
-use crate::{cli::Options, config::Config, json::Value, manifest, semver, spec};
+use crate::{cli::Options, config::Config, engine::Engine, json::Value, manifest, semver, spec};
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::Url;
 use sha2::{Digest, Sha256};
@@ -55,6 +55,8 @@ impl Settings {
             Value::parse(&env::var("TNPM_RUNNER_CONFIG").context("missing runner configuration")?)?;
         let root = PathBuf::from(value.str("root").context("missing runner root")?);
         let options = Options {
+            // Only the Node runner uses the bridge; Bun resolves imports itself.
+            engine: Some(Engine::Node),
             offline: value.get("offline") == Some(&Value::Bool(true)),
             no_cache: value.get("noCache") == Some(&Value::Bool(true)),
             registry: value.str("registry").map(str::to_owned),
