@@ -93,7 +93,7 @@ jobs:
           import os, pathlib, subprocess
           target = os.environ['TARGET']
           suffix = '.exe' if 'windows' in target else ''
-          binary = pathlib.Path(f'release/tnpm-{target}{suffix}').resolve()
+          binary = pathlib.Path(f'target/{target}/release/tnpm{suffix}').resolve()
           subprocess.run([binary, '--tnpm-tsrs-shim', '.', '--version'], check=True)
       - uses: actions/upload-artifact@v4
         with:
