@@ -48,4 +48,4 @@ toolchain-tsrs=auto
 
 ## メンテナー向けビルド
 
-独自にビルドしたコンパイラを埋め込むには、対象プラットフォームのネイティブ `tsrs`（または `tsrs.exe`）と `lib.d.ts` をルートに含む `tar.gz` アーカイブを用意し、その絶対パスを `TNPM_TSRS_BUNDLE` に設定します。リリースワークフローは `.github/scripts/bundle_tsrs.py` でこのアーカイブを作成し、保存先を Cargo に渡します。通常の `cargo build` は小さなバイナリを生成し、取得処理は行いません。
+独自にビルドしたコンパイラを埋め込むには、対象プラットフォームのネイティブ `tsrs`（または `tsrs.exe`）と `lib.d.ts` をルートに含む `tar.zst` または `tar.gz` アーカイブを用意し、その絶対パスを `TNPM_TSRS_BUNDLE` に設定します。リリースワークフローは Python 3.14 の `.github/scripts/bundle_tsrs.py` で `tar.zst` を作成し、保存先を Cargo に渡します。通常の `cargo build` は小さなバイナリを生成し、取得処理は行いません。

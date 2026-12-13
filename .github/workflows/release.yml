@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.14'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -63,6 +63,8 @@ jobs:
               sys.exit('Run on a v<version> tag matching Cargo.toml')
       - name: Test updater
         run: cargo test --locked --bin tnpm commands::upgrade::tests
+      - name: Test tsrs bundler
+        run: python -m unittest discover -s .github/scripts -p test_bundle_tsrs.py
       - name: Bundle tsrs into release binary
         run: python .github/scripts/bundle_tsrs.py
       - name: Build
@@ -75,8 +77,24 @@ jobs:
           import os, pathlib, shutil
           target = os.environ['TARGET']
           suffix = '.exe' if 'windows' in target else ''
+          binary = pathlib.Path(f'target/{target}/release/tnpm{suffix}')
+          size = binary.stat().st_size
+          limit = 30_000_000
+          print(f'{target}: {size:,} bytes (limit: {limit:,})')
+          if size > limit:
+              raise SystemExit(f'{target}: release binary exceeds {limit:,} bytes')
           pathlib.Path('release').mkdir()
-          shutil.copyfile(f'target/{target}/release/tnpm{suffix}', f'release/tnpm-{target}{suffix}')
+          shutil.copyfile(binary, f'release/tnpm-{target}{suffix}')
+      - name: Smoke test embedded tsrs
+        shell: python
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          import os, pathlib, subprocess
+          target = os.environ['TARGET']
+          suffix = '.exe' if 'windows' in target else ''
+          binary = pathlib.Path(f'release/tnpm-{target}{suffix}').resolve()
+          subprocess.run([binary, '--tnpm-tsrs-shim', '.', '--version'], check=True)
       - uses: actions/upload-artifact@v4
         with:
           name: tnpm-${{ matrix.target }}

@@ -2517,6 +2517,7 @@ dependencies = [
  "tokio",
  "unicode-width",
  "xxhash-rust",
+ "zstd",
 ]
 
 [[package]]

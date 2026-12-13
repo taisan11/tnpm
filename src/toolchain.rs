@@ -4,6 +4,8 @@
 use crate::{config::Config, json::Value, scripts};
 use anyhow::{Context, Result};
 use std::{env, ffi::OsString, fs, path::Path, process::Command};
+#[cfg(not(tnpm_bundled_tsrs))]
+use zstd as _;
 
 #[cfg(tnpm_bundled_tsrs)]
 const TSRS_VERSION: &str = "7.1.0-beta.tsrs4";
@@ -135,9 +137,14 @@ fn bundled_binary() -> Result<Option<std::path::PathBuf>> {
         .tempdir_in(&root)?;
     let staging = temp.path().join("payload");
     fs::create_dir(&staging)?;
-    Archive::new(GzDecoder::new(BUNDLE))
-        .unpack(&staging)
-        .context("could not unpack embedded tsrs")?;
+    if BUNDLE.starts_with(&[0x1f, 0x8b]) {
+        Archive::new(GzDecoder::new(BUNDLE)).unpack(&staging)
+    } else {
+        let decoder = zstd::stream::read::Decoder::with_buffer(BUNDLE)
+            .context("could not open embedded tsrs bundle")?;
+        Archive::new(decoder).unpack(&staging)
+    }
+    .context("could not unpack embedded tsrs")?;
     if !staging.join(name).is_file() || !staging.join("lib.d.ts").is_file() {
         anyhow::bail!("embedded tsrs package is missing the executable or TypeScript libraries");
     }
