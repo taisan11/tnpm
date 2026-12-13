@@ -4,7 +4,8 @@
 
 - `-g` / `--global`: ユーザー領域へのグローバル install / uninstall / update / outdated / ls。`--prefix` はグローバル prefix になります。
 - `-w NAME_OR_PATH` / `--workspace NAME_OR_PATH`: workspace の選択（複数回可）。`--workspaces`: すべてを選択。`run` のスクリプト名より前に指定します。
-- `--engine-strict`: engines.node / engines.tnpm の不一致をエラーにします（`--force` で警告）。
+- `--engine <node|bun>`: [JavaScript の実行エンジン](runner.md#エンジンの選択)を切り替えます。
+- `--engine-strict`: 対象の engines の不一致をエラーにします（`--force` で警告）。
 - `--node-linker hoisted|isolated`: インストール時の配置方式。`~/.npmrc` の `node-linker` でも設定できます。
 - `--store-dir PATH`: 共有の展開済みパッケージストア。`~/.npmrc` の `store-dir` でも設定できます。
 

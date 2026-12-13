@@ -2,6 +2,7 @@ mod app;
 mod cli;
 mod commands;
 mod config;
+mod engine;
 mod fs;
 mod global;
 mod install;

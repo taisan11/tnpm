@@ -28,6 +28,7 @@ tnpm は npm 形式のフラットな INI 設定を読み、実装が使用す�
 | `prefix` | 通常 `/usr/local`。`-g` の既定は `~/.tnpm/global` | グローバル配置や設定ファイル参照で使用 |
 | `ignore-scripts` | `false` | lifecycle スクリプトを無効化 |
 | `engine-strict` | 未設定（false 相当） | engines の不一致をエラー化 |
+| `engine` | 未設定 | 実行エンジンを `node` または `bun` に指定 |
 | `legacy-peer-deps` | 未設定（false 相当） | peer 自動解決を無効化 |
 | `strict-peer-deps` | 未設定（false 相当） | peer の不一致をエラー化 |
 | `omit` / `omit[]` | 未設定 | 物理配置を省略する `dev` / `optional` / `peer` |

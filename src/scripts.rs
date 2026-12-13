@@ -1,5 +1,5 @@
 //! Shared process execution, lifecycle hooks, and local binary discovery.
-use crate::json::Value;
+use crate::{engine::Engine, json::Value};
 use anyhow::{Context, Result};
 use std::{
     env,
@@ -33,25 +33,22 @@ pub fn command(
     text: &str,
     args: &[String],
     extra: Option<&Path>,
+    engine: Engine,
 ) -> Result<()> {
-    command_output(root, manifest, event, text, args, extra, false)
+    command_output(root, manifest, event, (text, args), extra, engine, false)
 }
 
 fn command_output(
     root: &Path,
     manifest: &Value,
     event: &str,
-    text: &str,
-    args: &[String],
+    (text, args): (&str, &[String]),
     extra: Option<&Path>,
+    engine: Engine,
     stdout_to_stderr: bool,
 ) -> Result<()> {
-    let mut paths = Vec::new();
-    if let Some(extra) = extra {
-        paths.push(extra.to_owned());
-    }
-    paths.extend(root.ancestors().map(|p| p.join("node_modules/.bin")));
-    paths.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
+    let shim = engine.shim()?;
+    let paths = script_paths(root, shim.as_ref(), extra);
     let script = text;
     let text = if args.is_empty() {
         text.to_owned()
@@ -104,6 +101,19 @@ fn command_output(
     }
     .with_context(|| format!("could not run {event} script"))?;
     check(status).with_context(|| format!("{event} script failed"))
+}
+
+pub fn script_paths(
+    root: &Path,
+    shim: Option<&tempfile::TempDir>,
+    extra: Option<&Path>,
+) -> Vec<PathBuf> {
+    shim.iter()
+        .map(|dir| dir.path().to_owned())
+        .chain(extra.map(Path::to_owned))
+        .chain(root.ancestors().map(|p| p.join("node_modules/.bin")))
+        .chain(env::split_paths(&env::var_os("PATH").unwrap_or_default()))
+        .collect()
 }
 
 fn forward_output(
@@ -200,9 +210,10 @@ pub fn lifecycle_with_bin(
     manifest: &Value,
     event: &str,
     extra: Option<&Path>,
+    engine: Engine,
 ) -> Result<()> {
     if let Some(text) = manifest.get("scripts").and_then(|s| s.str(event)) {
-        command_output(root, manifest, event, text, &[], extra, false)?;
+        command_output(root, manifest, event, (text, &[]), extra, engine, false)?;
     }
     Ok(())
 }
@@ -215,13 +226,13 @@ pub fn implicit_native(root: &Path, manifest: &Value) -> bool {
             .all(|s| manifest.get("scripts").and_then(|v| v.str(s)).is_none())
 }
 
-pub fn native_build(root: &Path, manifest: &Value, json: bool) -> Result<()> {
+pub fn native_build(root: &Path, manifest: &Value, json: bool, engine: Engine) -> Result<()> {
     let command = if let Some(path) = std::env::var_os("npm_config_node_gyp") {
         format!("node {} rebuild", quote(&path.to_string_lossy()))
     } else {
         "node-gyp rebuild".to_owned()
     };
-    command_output(root, manifest, "install", &command, &[], None, json)
+    command_output(root, manifest, "install", (&command, &[]), None, engine, json)
         .context("native build failed; install node-gyp, Python, and a C/C++ toolchain or set npm_config_node_gyp")
 }
 
@@ -230,9 +241,18 @@ pub fn lifecycle_output(
     manifest: &Value,
     event: &str,
     stdout_to_stderr: bool,
+    engine: Engine,
 ) -> Result<()> {
     if let Some(text) = manifest.get("scripts").and_then(|s| s.str(event)) {
-        command_output(root, manifest, event, text, &[], None, stdout_to_stderr)?;
+        command_output(
+            root,
+            manifest,
+            event,
+            (text, &[]),
+            None,
+            engine,
+            stdout_to_stderr,
+        )?;
     }
     Ok(())
 }
@@ -258,7 +278,18 @@ pub fn local_bin(root: &Path, name: &str) -> Option<PathBuf> {
     if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
         return None;
     }
-    root.ancestors()
-        .map(|p| p.join("node_modules/.bin").join(name))
-        .find(|p| p.is_file())
+    root.ancestors().find_map(|ancestor| {
+        let bin = ancestor.join("node_modules/.bin").join(name);
+        if bin.is_file() {
+            return Some(bin);
+        }
+        #[cfg(windows)]
+        {
+            let cmd = bin.with_file_name(format!("{name}.cmd"));
+            if cmd.is_file() {
+                return Some(cmd);
+            }
+        }
+        None
+    })
 }

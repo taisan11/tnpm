@@ -1,6 +1,6 @@
 //! Runtime compatibility checks shared by roots and installed packages.
 use super::context::Context;
-use crate::{json::Value, semver};
+use crate::{engine::Engine, json::Value, semver};
 use anyhow::{Result, bail};
 use std::process::Command;
 
@@ -50,6 +50,7 @@ pub(super) fn engines(ctx: &Context<'_>, data: &Value, label: &str) -> Result<()
         };
         let actual = match engine.as_str() {
             "node" => ctx.node_version(),
+            "bun" if ctx.engine == Engine::Bun => ctx.bun_version(),
             "tnpm" => Some(env!("CARGO_PKG_VERSION").to_owned()),
             _ => continue,
         };
@@ -71,8 +72,23 @@ pub(super) fn engines(ctx: &Context<'_>, data: &Value, label: &str) -> Result<()
     Ok(())
 }
 
-pub(super) fn node_version() -> Option<String> {
-    let out = Command::new("node").arg("--version").output().ok()?;
+pub(super) fn node_version(engine: Engine) -> Option<String> {
+    match engine {
+        Engine::Node => version(Command::new("node").arg("--version")),
+        Engine::Bun => version(Command::new(Engine::bun_path().ok()?).args([
+            "--no-install",
+            "-p",
+            "process.versions.node",
+        ])),
+    }
+}
+
+pub(super) fn bun_version() -> Option<String> {
+    version(Command::new(Engine::bun_path().ok()?).arg("--version"))
+}
+
+fn version(command: &mut Command) -> Option<String> {
+    let out = command.output().ok()?;
     out.status.success().then(|| {
         String::from_utf8_lossy(&out.stdout)
             .trim()

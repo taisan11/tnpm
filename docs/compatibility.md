@@ -15,7 +15,7 @@ npm 全体の完全な互換実装ではありません。`audit fix`、Quick Au
 - 依存の lifecycle / 暗黙の node-gyp は許可リスト制です。Bun 由来の組み込みリストにルートの `trustedDependencies` と `--trust NAME` を**追加**します（置き換えません）。ルート / workspace 自身は許可します。`rebuild` にも同じ制約が適用されます。[信頼設定と依存調査](security-and-diagnostics.md)。
 - `why` / `explain` は tnpm lockfile の依存経路と直接の要求元を表示します。インストール済みツリーとの一致は保証しません。`audit` はロックされたレジストリ依存を各設定レジストリの Bulk Advisory API で検査します。
 - root の `overrides`（文字列・ネスト・`.`・`$` 参照・バージョン条件）を解決します。bundled dependency 自体を別バージョンへ差し替える override は拒否します。
-- os / cpu / Linux libc の検証と optional 除外、`engines.node` / `engines.tnpm` の警告と `--engine-strict` に対応します。`engines.npm` は検証しません。
+- os / cpu / Linux libc の検証と optional 除外、`engines.node` / `engines.tnpm`（Bun 実行時は `engines.bun` も）の警告と `--engine-strict` に対応します。`engines.npm` は検証しません。
 - `binding.gyp` に対する既定の `node-gyp rebuild` と tarball 内の bundled dependencies に対応します。node-gyp / Python / コンパイラーの自動配布は行いません。
 - `install` / `uninstall` / `update` / `outdated` / `ls` の `-g` に対応します。既定 prefix は npm と異なる `~/.tnpm/global` です。PATH は変更しません。
 

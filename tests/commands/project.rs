@@ -267,6 +267,25 @@ fn version_updates_manifest_and_lockfiles_without_losing_custom_fields() {
 }
 
 #[test]
+fn missing_bun_for_postversion_leaves_manifest_unchanged() {
+    let f = Fixture::new();
+    let manifest = r#"{"name":"demo","version":"1.0.0","engines":{"bun":"*"},"scripts":{"postversion":"echo done"}}"#;
+    f.file("package.json", manifest);
+    let out = f
+        .command()
+        .env("PATH", "")
+        .args(["version", "patch", "--no-git-tag-version"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("could not find Bun on PATH"));
+    assert_eq!(
+        fs::read_to_string(f.root.join("package.json")).unwrap(),
+        manifest
+    );
+}
+
+#[test]
 fn add_save_flags_omit_dev_and_exec_remote_preserve_manifest() {
     let f = Fixture::new();
     f.file("package.json", r#"{"name":"fixture","version":"1.0.0"}"#);

@@ -98,7 +98,7 @@ tnpm が認識する manifest の主なフィールドを示します。`package
 
 | フィールド | 用途 |
 | --- | --- |
-| `engines.node`、`engines.tnpm` | バージョン条件。不一致時は通常警告、`--engine-strict` ではエラー |
+| `engines.node`、`engines.bun`、`engines.tnpm` | バージョン条件。不一致時は通常警告、`--engine-strict` ではエラー。`engines.bun` のみを指定すると既定の実行エンジンは Bun |
 | `os`、`cpu`、`libc` | 文字列または配列による OS / CPU / Linux libc 制約。除外条件も対応 |
 | `gypfile`、`binding.gyp` | 条件により依存パッケージで `node-gyp rebuild` を実行 |
 | `bundleDependencies` / `bundledDependencies` | **取得した tarball** 内に含まれる依存を解釈。tnpm 自身の `pack` で bundle を作る機能は未対応 |

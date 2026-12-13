@@ -3,6 +3,7 @@ use super::flag;
 use crate::{
     cli::Options,
     config::Config,
+    engine::Engine,
     json::Value,
     lockfile, registry, scripts, spec,
     util::style::progress::{Phase, Progress},
@@ -17,21 +18,24 @@ pub(super) struct Context<'a> {
     pub(super) clones: std::sync::Arc<super::store::CloneStrategy>,
     pub(super) options: &'a Options,
     pub(super) config: &'a Config,
+    pub(super) engine: Engine,
     pub(super) progress: Progress,
     clients: RefCell<FxHashMap<(String, bool), reqwest::Client>>,
     versions: RefCell<PackageVersions>,
     pub(super) source_root: RefCell<std::path::PathBuf>,
     pub(super) workspaces: RefCell<Vec<crate::workspaces::Workspace>>,
     node_version: RefCell<Option<Option<String>>>,
+    bun_version: RefCell<Option<Option<String>>>,
     pub(super) source_tarballs: RefCell<FxHashMap<String, Vec<u8>>>,
 }
 
 impl<'a> Context<'a> {
-    pub(super) fn new(options: &'a Options, config: &'a Config) -> Self {
+    pub(super) fn new(options: &'a Options, config: &'a Config, manifest: Option<&Value>) -> Self {
         Self {
             clones: std::sync::Arc::default(),
             options,
             config,
+            engine: Engine::select(config, manifest),
             progress: Progress::new(matches!(
                 options.command.as_str(),
                 "install" | "update" | "ci" | "uninstall" | "exec" | "create"
@@ -41,6 +45,7 @@ impl<'a> Context<'a> {
             source_root: RefCell::new(std::env::current_dir().unwrap_or_default()),
             workspaces: RefCell::new(Vec::new()),
             node_version: RefCell::new(None),
+            bun_version: RefCell::new(None),
             source_tarballs: RefCell::new(FxHashMap::default()),
         }
     }
@@ -50,9 +55,15 @@ impl<'a> Context<'a> {
     }
     pub(super) fn node_version(&self) -> Option<String> {
         if self.node_version.borrow().is_none() {
-            *self.node_version.borrow_mut() = Some(super::platform::node_version());
+            *self.node_version.borrow_mut() = Some(super::platform::node_version(self.engine));
         }
         self.node_version.borrow().as_ref().cloned().flatten()
+    }
+    pub(super) fn bun_version(&self) -> Option<String> {
+        if self.bun_version.borrow().is_none() {
+            *self.bun_version.borrow_mut() = Some(super::platform::bun_version());
+        }
+        self.bun_version.borrow().as_ref().cloned().flatten()
     }
     pub(super) fn peer_policy(&self) -> lockfile::PeerPolicy {
         let strict = self.options.strict_peer_deps || self.config.enabled("strict-peer-deps");
@@ -92,9 +103,9 @@ impl<'a> Context<'a> {
         let label = format!("{} ({event})", root.display());
         self.progress.start(Phase::RunningScripts, &label);
         let result = if native {
-            scripts::native_build(root, manifest, self.options.json)
+            scripts::native_build(root, manifest, self.options.json, self.engine)
         } else {
-            scripts::lifecycle_output(root, manifest, event, self.options.json)
+            scripts::lifecycle_output(root, manifest, event, self.options.json, self.engine)
         };
         self.progress.complete(Phase::RunningScripts, &label);
         result

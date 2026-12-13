@@ -1,5 +1,6 @@
 //! Local packing, publication, and distribution-tag management.
 use super::registry;
+use crate::engine::Engine as Runtime;
 use crate::{cli::Options, config::Config, json::Value, manifest, scripts, semver, spec};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -24,13 +25,14 @@ pub(crate) async fn run(root: &Path, options: &Options, config: &Config) -> Resu
     );
     let mut data = manifest::read(&source)?.context("pack/publish require package.json")?;
     validate(&data, options.command == "publish")?;
+    let engine = Runtime::select(config, Some(&data));
     let scripts_enabled = !options.ignore_scripts && !config.enabled("ignore-scripts");
     if scripts_enabled {
         if options.command == "publish" {
-            scripts::lifecycle_output(&source, &data, "prepublishOnly", options.json)?;
+            scripts::lifecycle_output(&source, &data, "prepublishOnly", options.json, engine)?;
         }
-        scripts::lifecycle_output(&source, &data, "prepack", options.json)?;
-        scripts::lifecycle_output(&source, &data, "prepare", options.json)?;
+        scripts::lifecycle_output(&source, &data, "prepack", options.json, engine)?;
+        scripts::lifecycle_output(&source, &data, "prepare", options.json, engine)?;
         // Build hooks may update both the manifest and the file list.
         data =
             manifest::read(&source)?.context("package.json was removed by a lifecycle script")?;
@@ -38,7 +40,7 @@ pub(crate) async fn run(root: &Path, options: &Options, config: &Config) -> Resu
     }
     let packed = pack::build(&source, &data, config)?;
     if scripts_enabled {
-        scripts::lifecycle_output(&source, &data, "postpack", options.json)?;
+        scripts::lifecycle_output(&source, &data, "postpack", options.json, engine)?;
     }
     let dry_run = options.dry_run || config.enabled("dry-run");
     if options.command == "pack" {
@@ -92,14 +94,22 @@ pub(crate) async fn run(root: &Path, options: &Options, config: &Config) -> Resu
         options.registry.as_deref().or_else(|| setting("registry")),
     )?;
     if !dry_run {
+        if scripts_enabled
+            && engine == Runtime::Bun
+            && ["publish", "postpublish"]
+                .iter()
+                .any(|event| data.get("scripts").and_then(|s| s.str(event)).is_some())
+        {
+            Runtime::bun_path()?;
+        }
         registry::require_auth(config, &url)?;
         let body = metadata(&data, &packed, &url, tag, access);
         let response =
             registry::request(config, options, Method::PUT, &url, Some(&body), true).await?;
         registry::check(&response)?;
         if scripts_enabled {
-            scripts::lifecycle_output(&source, &data, "publish", options.json)?;
-            scripts::lifecycle_output(&source, &data, "postpublish", options.json)?;
+            scripts::lifecycle_output(&source, &data, "publish", options.json, engine)?;
+            scripts::lifecycle_output(&source, &data, "postpublish", options.json, engine)?;
         }
     }
     eprintln!(

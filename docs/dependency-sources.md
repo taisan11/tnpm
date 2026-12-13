@@ -100,7 +100,7 @@ Git CLI が PATH 上に必要です。checkout や repository hooks は実行せ
 
 ## engines / libc とネイティブビルド
 
-- `engines.node` と `engines.tnpm` は不一致時に `EBADENGINE` 警告を出します。Node.js のバージョンは `node --version` で実行単位に一度調べます。
+- `engines.node` と `engines.tnpm` は不一致時に `EBADENGINE` 警告を出します。Bun エンジンでは `engines.bun` も検証し、`engines.node` は Bun が報告する Node.js 互換バージョンと照合します。バージョンは実行単位に一度調べます。[エンジンの選択](runner.md#エンジンの選択)を参照してください。
 - `--engine-strict` または `.npmrc` の `engine-strict=true` でエラーにします。`--force` は engine-strict を警告に戻します。`engines.npm` は tnpm のバージョンと同一視せず検証しません。
 - `os` / `cpu` と Linux の `libc`（glibc / musl）は文字列・配列・否定条件に対応します。不適合な必須依存は `EBADPLATFORM`、optional は配置から除外します。
 - `binding.gyp` があり、独自の install / preinstall がなく、`gypfile:false` でない場合、既定の install として `node-gyp rebuild` を実行します。`--ignore-scripts` では実行しません。

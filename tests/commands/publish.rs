@@ -249,6 +249,24 @@ fn publish_puts_authenticated_metadata_and_integrity_verified_attachment() {
 }
 
 #[test]
+fn missing_bun_for_postpublish_is_reported_before_uploading() {
+    let f = Fixture::new();
+    auth(&f);
+    f.file(
+        "package.json",
+        r#"{"name":"demo","version":"1.2.3","engines":{"bun":"*"},"scripts":{"postpublish":"echo done"}}"#,
+    );
+    f.routes
+        .lock()
+        .unwrap()
+        .insert("/demo".into(), b"{}".to_vec());
+    let out = f.command().env("PATH", "").arg("publish").output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("could not find Bun on PATH"));
+    assert!(f.writes.lock().unwrap().is_empty());
+}
+
+#[test]
 fn scoped_publish_config_selects_registry_tag_and_access_but_cli_can_override() {
     let f = Fixture::new();
     let private = Fixture::new();
