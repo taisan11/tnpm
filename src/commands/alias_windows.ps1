@@ -4,8 +4,10 @@ $action = $env:TNPM_ALIAS_ACTION
 $cmdPath = Join-Path $dir 'npm.cmd'
 $psPath = Join-Path $dir 'npm.ps1'
 $statePath = Join-Path $dir '.tnpm-npm-alias.json'
-$cmd = "@`"%~dp0tnpm.exe`" %*`r`n@exit /b %errorlevel%`r`n"
-$ps = "& `"`$PSScriptRoot\tnpm.exe`" @args`r`nexit `$LASTEXITCODE`r`n"
+$legacyCmd = "@`"%~dp0tnpm.exe`" %*`r`n@exit /b %errorlevel%`r`n"
+$legacyPs = "& `"`$PSScriptRoot\tnpm.exe`" @args`r`nexit `$LASTEXITCODE`r`n"
+$cmd = $legacyCmd.Replace(' %*', ' --tnpm-npm-alias %*')
+$ps = $legacyPs.Replace(' @args', ' --tnpm-npm-alias @args')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Read-Text($path) {
@@ -46,7 +48,13 @@ try {
     $old = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
     if ($action -eq 'create') {
         if ([IO.File]::Exists($statePath)) {
-            if ((Read-Text $cmdPath) -cne $cmd -or (Read-Text $psPath) -cne $ps) { throw 'Existing tnpm npm alias files were modified; inspect them before continuing.' }
+            $cmdContent = Read-Text $cmdPath
+            $psContent = Read-Text $psPath
+            if ($cmdContent -ceq $legacyCmd -and $psContent -ceq $legacyPs) {
+                Write-Host 'To update the existing tnpm npm alias, run tnpm alias delete and then tnpm alias create.'
+                return
+            }
+            if ($cmdContent -cne $cmd -or $psContent -cne $ps) { throw 'Existing tnpm npm alias files were modified; inspect them before continuing.' }
             Write-Host 'The tnpm npm alias already exists. Open a new terminal to use it.'
             return
         }
@@ -79,9 +87,9 @@ try {
         }
         $state = (Read-Text $statePath) | ConvertFrom-Json
         if ($state.version -ne 1 -or $null -eq $state.originalPath -or $null -eq $state.installedPath -or $state.originalKind -notin @('Missing', 'String', 'ExpandString')) { throw 'Invalid tnpm npm alias state; inspect it before continuing.' }
-        foreach ($pair in @(@($cmdPath, $cmd), @($psPath, $ps))) {
+        foreach ($pair in @(@($cmdPath, $cmd, $legacyCmd), @($psPath, $ps, $legacyPs))) {
             $content = Read-Text $pair[0]
-            if ($null -ne $content -and $content -cne $pair[1]) { throw "Alias file was modified: $($pair[0]); nothing was removed." }
+            if ($null -ne $content -and $content -cne $pair[1] -and $content -cne $pair[2]) { throw "Alias file was modified: $($pair[0]); nothing was removed." }
         }
         if ($old -ceq $state.installedPath) {
             if ($state.originalKind -eq 'Missing') { $key.DeleteValue('Path', $false) }

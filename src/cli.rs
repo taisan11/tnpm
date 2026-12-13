@@ -102,7 +102,10 @@ const HELP: &str = "tnpm - A fast, small npm-compatible package manager\n\nUsage
 const PUBLISH_HELP: &str = "\nAuthentication and publication:\n  login, adduser, logout, whoami\n  pack [DIRECTORY], publish [DIRECTORY]\n  dist-tag <ls [PACKAGE]|add PACKAGE@VERSION [TAG]|rm PACKAGE TAG>\n  --auth-type <web|legacy>  --scope <SCOPE>  --otp <CODE>\n  --tag <TAG>  --access <public|restricted>  --dry-run\n  --pack-destination <PATH>\n";
 
 /// Parse tnpm options until an operand starts a script or executable's arguments.
-pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Options>> {
+pub fn parse(
+    args: impl IntoIterator<Item = String>,
+    npm_invocation: bool,
+) -> anyhow::Result<Option<Options>> {
     use anyhow::{Context, bail};
     let raw: Vec<String> = args.into_iter().collect();
     let mut options = Options::default();
@@ -168,6 +171,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                 }
                 "--version" | "-V" => {
                     println!("{}", env!("CARGO_PKG_VERSION"));
+                    if npm_invocation {
+                        print_npm_compatibility_note();
+                    }
                     return Ok(None);
                 }
                 "--json" => options.json = true,
@@ -381,11 +387,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
     Ok(Some(options))
 }
 
+pub(crate) fn print_npm_compatibility_note() {
+    eprintln!("tnpm: npm-compatible for supported commands (not a full npm replacement)");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     fn options(args: &[&str]) -> Options {
-        parse(args.iter().map(|s| (*s).to_owned()))
+        parse(args.iter().map(|s| (*s).to_owned()), false)
             .unwrap()
             .unwrap()
     }
@@ -479,7 +489,7 @@ mod tests {
             vec!["pack", "one", "two"],
         ] {
             assert!(
-                parse(args.iter().map(|s| (*s).to_owned())).is_err(),
+                parse(args.iter().map(|s| (*s).to_owned()), false).is_err(),
                 "{args:?}"
             );
         }

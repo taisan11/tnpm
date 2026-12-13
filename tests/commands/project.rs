@@ -235,6 +235,55 @@ fn create_runs_initializers_and_forwards_arguments() {
 }
 
 #[test]
+fn npm_version_displays_a_compatibility_note_without_changing_stdout() {
+    let f = Fixture::new();
+    for args in [&["--version"][..], &["-V"], &["version", "--json"]] {
+        let direct = f.invoke(args);
+        assert!(direct.status.success(), "{direct:?}");
+        assert!(!String::from_utf8_lossy(&direct.stderr).contains("npm-compatible"));
+
+        let alias = f
+            .command()
+            .arg("--tnpm-npm-alias")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(alias.status.success(), "{alias:?}");
+        assert_eq!(alias.stdout, direct.stdout);
+        assert!(String::from_utf8_lossy(&alias.stderr).contains("npm-compatible"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn version_recognizes_an_executable_invoked_as_npm() {
+    use std::os::unix::process::CommandExt;
+
+    let f = Fixture::new();
+    for name in ["/some/path/npm", "npm.exe", "npm.cmd", "npm.ps1"] {
+        let output = f.command().arg0(name).arg("--version").output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            output.stdout,
+            concat!(env!("CARGO_PKG_VERSION"), "\n").as_bytes()
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("npm-compatible"),
+            "{name}"
+        );
+    }
+
+    let output = f
+        .command()
+        .arg0("not-npm")
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("npm-compatible"));
+}
+
+#[test]
 fn version_updates_manifest_and_lockfiles_without_losing_custom_fields() {
     let f = Fixture::new();
     f.file(

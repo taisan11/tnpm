@@ -1,10 +1,14 @@
 //! Application setup and command dispatch; process exit handling stays in main.
 use crate::{cli, commands, config, install};
 use anyhow::{Context, Result, bail};
+use std::path::Path;
+
+const NPM_ALIAS_FLAG: &str = "--tnpm-npm-alias";
 
 pub fn run() -> Result<()> {
     let mut profile = crate::profile::Profile::new("application");
-    let Some(mut options) = cli::parse(arguments()?)? else {
+    let (npm_invocation, args) = arguments()?;
+    let Some(mut options) = cli::parse(args, npm_invocation)? else {
         return Ok(());
     };
     profile.mark("arguments_ms");
@@ -118,7 +122,13 @@ pub fn run() -> Result<()> {
         "ls" => commands::packages::list(&root, &options),
         "fund" => commands::packages::fund(&root, &options),
         "explain" => commands::explain::run(&root, &options),
-        "version" => commands::version::run(&root, &options, &config),
+        "version" => {
+            commands::version::run(&root, &options, &config)?;
+            if npm_invocation && options.arguments.is_empty() {
+                cli::print_npm_compatibility_note();
+            }
+            Ok(())
+        }
         "get" => config.print(&options.arguments, options.json),
         "run" => commands::run::run(&root, &options, &config),
         "init" => commands::init::run(&root, &options),
@@ -144,13 +154,27 @@ pub fn run() -> Result<()> {
     }
 }
 
-fn arguments() -> Result<Vec<String>> {
-    std::env::args_os()
-        .skip(1)
+fn arguments() -> Result<(bool, Vec<String>)> {
+    let mut args = std::env::args_os();
+    let npm_name = args.next().is_some_and(|name| {
+        Path::new(&name).file_name().is_some_and(|name| {
+            ["npm", "npm.exe", "npm.cmd", "npm.ps1"].iter().any(|npm| {
+                if cfg!(windows) {
+                    name.eq_ignore_ascii_case(npm)
+                } else {
+                    name == *npm
+                }
+            })
+        })
+    });
+    let mut args = args.peekable();
+    let npm_alias = args.next_if(|arg| arg == NPM_ALIAS_FLAG).is_some();
+    let args = args
         .map(|argument| {
             argument
                 .into_string()
                 .map_err(|_| anyhow::anyhow!("command line contains a non-UTF-8 argument"))
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok((npm_name || npm_alias, args))
 }

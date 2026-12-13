@@ -12,6 +12,10 @@ const START: &str = "# >>> tnpm npm alias >>>\n";
 const START_JOINED: &str = "# >>> tnpm npm alias (added newline) >>>\n";
 #[cfg(not(windows))]
 const END: &str = "# <<< tnpm npm alias <<<\n";
+#[cfg(not(windows))]
+const ALIAS: &str = "alias npm='tnpm --tnpm-npm-alias'\n";
+#[cfg(not(windows))]
+const LEGACY_ALIAS: &str = "alias npm='tnpm'\n";
 
 #[cfg(windows)]
 pub(crate) fn run(options: &Options) -> Result<()> {
@@ -81,7 +85,7 @@ pub(crate) fn run(options: &Options) -> Result<()> {
     let result = if options.arguments[0] == "create" {
         let joined = !clean.is_empty() && !clean.ends_with('\n');
         format!(
-            "{}{}{}alias npm='tnpm'\n{END}",
+            "{}{}{}{ALIAS}{END}",
             clean,
             if joined { "\n" } else { "" },
             if joined { START_JOINED } else { START }
@@ -131,7 +135,7 @@ fn remove_block(text: &str) -> Result<String> {
     {
         bail!("invalid tnpm alias markers; please inspect your shell configuration");
     }
-    if &text[start + marker_len..end] != "alias npm='tnpm'\n" {
+    if !matches!(&text[start + marker_len..end], ALIAS | LEGACY_ALIAS) {
         bail!("tnpm alias block was modified; please inspect your shell configuration");
     }
     let start = if joined { start - 1 } else { start };

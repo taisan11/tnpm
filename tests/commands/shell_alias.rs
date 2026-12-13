@@ -24,13 +24,48 @@ fn creates_and_removes_only_its_own_block() {
         };
         assert!(run("create").status.success());
         let created = fs::read_to_string(&path).unwrap();
-        assert!(created.contains("alias npm='tnpm'"));
+        assert!(created.contains("alias npm='tnpm --tnpm-npm-alias'"));
         assert!(run("create").status.success());
         assert_eq!(fs::read_to_string(&path).unwrap(), created);
         assert!(run("delete").status.success());
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
         assert!(run("delete").status.success());
     }
+}
+
+#[test]
+fn updates_a_legacy_alias_and_reports_npm_compatibility() {
+    let f = Fixture::new();
+    f.file(
+        "home/.bashrc",
+        "# >>> tnpm npm alias >>>\nalias npm='tnpm'\n# <<< tnpm npm alias <<<\n",
+    );
+    assert!(
+        f.command()
+            .env("SHELL", "/bin/bash")
+            .args(["alias", "create"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_tnpm"), f.root.join("tnpm")).unwrap();
+    let output = std::process::Command::new("/bin/bash")
+        .args([
+            "-c",
+            "shopt -s expand_aliases\n. home/.bashrc\nnpm --version",
+        ])
+        .current_dir(&f.root)
+        .env("PATH", &f.root)
+        .env_remove("BASH_ENV")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        output.stdout,
+        concat!(env!("CARGO_PKG_VERSION"), "\n").as_bytes()
+    );
+    assert!(String::from_utf8_lossy(&output.stderr).contains("npm-compatible"));
 }
 
 #[test]

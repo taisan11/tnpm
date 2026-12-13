@@ -29,6 +29,32 @@ fn windows_alias_preserves_files_and_restores_the_user_path() {
     );
     assert!(f.root.join("npm.cmd").is_file());
     assert!(f.root.join("npm.ps1").is_file());
+    fs::copy(env!("CARGO_BIN_EXE_tnpm"), f.root.join("tnpm.exe")).unwrap();
+    for (program, args) in [
+        ("cmd.exe", &["/d", "/c", ".\\npm.cmd", "--version"][..]),
+        (
+            "powershell.exe",
+            &[
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "& './npm.ps1' --version",
+            ],
+        ),
+    ] {
+        let output = Command::new(program)
+            .args(args)
+            .current_dir(&f.root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim_end(),
+            env!("CARGO_PKG_VERSION")
+        );
+        assert!(String::from_utf8_lossy(&output.stderr).contains("npm-compatible"));
+    }
     assert!(run("create").status.success());
     fs::write(f.root.join("npm.cmd"), "user content").unwrap();
     assert!(!run("delete").status.success());
