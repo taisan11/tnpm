@@ -10,7 +10,7 @@
 - `phf`（`macros`）: コマンドのエイリアスと npmrc の固定キーを、コンパイル時に生成する Map / Set で検索します。ヘルプの表示順や、利用者が変更する設定の格納方法は維持します。
 - `simdutf8`（標準 feature）: レジストリ応答の UTF-8 を `compat` API で検証し、本文全体を String へコピーせず `nojson` に渡します。バイナリキャッシュの共有文字列プールは `basic` API で一度だけ検証します。対応 CPU の SIMD をライブラリ側で選択し、CPU 固有のビルドフラグは強制しません。
 - `xxhash-rust`（`xxh3` のみ）: レジストリキャッシュの偶発的な破損を XXH3-128 で検出します。認証用途ではなく、tarball の暗号学的な SRI 検証は変更しません。追加の CPU 固有ビルドフラグは強制しません。
-- `reqwest`: `default-features = false` とし、`default-tls`（HTTPS/rustls）・`http2`・`system-proxy`・`gzip`・`brotli`・`deflate`・`zstd` を明示的に有効化します。対応形式を `Accept-Encoding` で送信し、レスポンスを自動展開します。`charset` / `json` / `blocking` は有効にせず、JSON は引き続き `nojson` で処理します。
+- `reqwest`: `default-features = false` とし、`rustls-no-provider`・`http2`・`system-proxy`・`gzip`・`brotli`・`deflate`・`zstd` を明示的に有効化します。HTTPS は rustls と ring を使用し、OS の信頼ストアと `cafile` / `certfile` / `keyfile` のサポートを維持します。ring はハイブリッド耐量子鍵交換に対応しません。対応する圧縮形式を `Accept-Encoding` で送信し、レスポンスを自動展開します。`charset` / `json` / `blocking` は有効にせず、JSON は引き続き `nojson` で処理します。
 - `tokio`: `default-features = false`、直接指定は `rt` / `time`。Web ログインの完了待ちにタイマーを使用します。通信に必要なネットワーク feature は reqwest 経由で有効になります。シングルスレッド async runtime と展開用の blocking pool を使用します。
 - `dirs`: `home_dir()` で `~/.tnpm/cache` の基準となるホームディレクトリを取得します。
 - `httpdate`: HTTP の `Date` / `Expires` / `Last-Modified` を解析します（追加の依存先なし）。

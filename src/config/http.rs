@@ -163,7 +163,7 @@ impl Config {
         let boundary = self.credential_scope(url, PRIVATE).map(str::to_owned);
         let origin = url.origin();
         let https = url.scheme() == "https";
-        let mut builder = reqwest::Client::builder()
+        let mut builder = crate::http::client_builder()
             .timeout(Duration::from_secs(60))
             .connect_timeout(Duration::from_secs(10))
             .pool_max_idle_per_host(16)

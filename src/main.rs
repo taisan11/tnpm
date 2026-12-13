@@ -5,6 +5,7 @@ mod config;
 mod engine;
 mod fs;
 mod global;
+mod http;
 mod install;
 mod json;
 mod jsr;
