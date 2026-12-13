@@ -13,7 +13,7 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(tnpm_bundled_tsrs)");
     if let Some(bundle) = std::env::var_os("TNPM_TSRS_BUNDLE") {
         let bundle = PathBuf::from(bundle);
-        assert!(bundle.is_file(), "TNPM_TSRS_BUNDLE must point to a tar.gz");
+        assert!(bundle.is_file(), "TNPM_TSRS_BUNDLE must point to a tar.xz");
         println!("cargo::rerun-if-changed={}", bundle.display());
         println!(
             "cargo::rustc-env=TNPM_TSRS_BUNDLE={}",

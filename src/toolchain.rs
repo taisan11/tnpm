@@ -3,6 +3,8 @@
 
 use crate::{config::Config, json::Value, scripts};
 use anyhow::{Context, Result};
+#[cfg(not(tnpm_bundled_tsrs))]
+use lzma_rust2 as _;
 use std::{env, ffi::OsString, fs, path::Path, process::Command};
 
 #[cfg(tnpm_bundled_tsrs)]
@@ -117,7 +119,7 @@ pub fn dispatch(shim_dir: &Path, args: Vec<OsString>) -> Result<()> {
 
 #[cfg(tnpm_bundled_tsrs)]
 fn bundled_binary() -> Result<Option<std::path::PathBuf>> {
-    use flate2::read::GzDecoder;
+    use lzma_rust2::XzReader;
     use tar::Archive;
 
     let home = dirs::cache_dir().unwrap_or_else(env::temp_dir);
@@ -135,7 +137,7 @@ fn bundled_binary() -> Result<Option<std::path::PathBuf>> {
         .tempdir_in(&root)?;
     let staging = temp.path().join("payload");
     fs::create_dir(&staging)?;
-    Archive::new(GzDecoder::new(BUNDLE))
+    Archive::new(XzReader::new(BUNDLE, false))
         .unpack(&staging)
         .context("could not unpack embedded tsrs")?;
     if !staging.join(name).is_file() || !staging.join("lib.d.ts").is_file() {

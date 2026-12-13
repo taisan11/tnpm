@@ -75,8 +75,14 @@ jobs:
           import os, pathlib, shutil
           target = os.environ['TARGET']
           suffix = '.exe' if 'windows' in target else ''
+          binary = pathlib.Path(f'target/{target}/release/tnpm{suffix}')
+          size = binary.stat().st_size
+          limit = 30_000_000
+          print(f'{target}: {size:,} bytes (limit: {limit:,})')
+          if size > limit:
+              raise SystemExit(f'{target}: release binary exceeds {limit:,} bytes')
           pathlib.Path('release').mkdir()
-          shutil.copyfile(f'target/{target}/release/tnpm{suffix}', f'release/tnpm-{target}{suffix}')
+          shutil.copyfile(binary, f'release/tnpm-{target}{suffix}')
       - uses: actions/upload-artifact@v4
         with:
           name: tnpm-${{ matrix.target }}

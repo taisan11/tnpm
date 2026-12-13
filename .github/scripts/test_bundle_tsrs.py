@@ -1,4 +1,6 @@
+import contextlib
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,14 +33,22 @@ class NpmLauncherTests(unittest.TestCase):
             native.mkdir(parents=True)
             (native / ("tsrs.exe" if bundle_tsrs.os.name == "nt" else "tsrs")).write_bytes(b"binary")
             (native / "lib.d.ts").write_text("declare const value: string;")
+            github_env = root / "github-env"
             with patch.object(bundle_tsrs.shutil, "which", return_value="/bin/npm"):
                 with patch.object(bundle_tsrs.tempfile, "TemporaryDirectory") as temporary:
                     temporary.return_value.__enter__.return_value = directory
-                    with patch.object(bundle_tsrs.subprocess, "run"):
-                        with patch.object(bundle_tsrs.tarfile, "open") as archive:
-                            with patch.dict(bundle_tsrs.os.environ, {}, clear=True):
-                                bundle_tsrs.main()
-            self.assertEqual(archive.return_value.__enter__.return_value.add.call_count, 2)
+                    with (
+                        patch.object(bundle_tsrs.subprocess, "run"),
+                        patch.dict(bundle_tsrs.os.environ, {"GITHUB_ENV": str(github_env)}),
+                        contextlib.chdir(root),
+                    ):
+                        bundle_tsrs.main()
+            bundle = root / "target/tsrs-bundle.tar.xz"
+            self.assertEqual(github_env.read_text(), f"TNPM_TSRS_BUNDLE={bundle}\n")
+            with tarfile.open(bundle, "r:xz") as archive:
+                executable = "tsrs.exe" if bundle_tsrs.os.name == "nt" else "tsrs"
+                self.assertEqual(sorted(archive.getnames()), sorted([executable, "lib.d.ts"]))
+                self.assertEqual(archive.extractfile(executable).read(), b"binary")
 
 
 if __name__ == "__main__":

@@ -43,9 +43,9 @@ def main() -> None:
         if not (source / "lib.d.ts").is_file():
             raise RuntimeError("native tsrs package has no TypeScript default libraries")
 
-        bundle = Path("target/tsrs-bundle.tar.gz").resolve()
+        bundle = Path("target/tsrs-bundle.tar.xz").resolve()
         bundle.parent.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(bundle, "w:gz") as archive:
+        with tarfile.open(bundle, "w:xz", preset=9) as archive:
             for entry in source.rglob("*"):
                 if entry.is_file():
                     archive.add(entry, arcname=entry.relative_to(source))
