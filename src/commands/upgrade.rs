@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     cli::Options,
+    http::client_builder,
     json::Value,
     semver::Version,
     util::style::progress::{Phase, Progress},
@@ -122,7 +123,7 @@ async fn download_update(
 
 pub async fn run(options: &Options) -> Result<()> {
     let asset = asset_name()?;
-    let client = reqwest::Client::builder()
+    let client = client_builder()
         .user_agent(concat!("tnpm/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(120))
         .build()?;
@@ -280,7 +281,7 @@ mod tests {
                 .build()
                 .unwrap();
             let result = rt.block_on(download_update(
-                &reqwest::Client::new(),
+                &client_builder().build().unwrap(),
                 &format!("{base}latest"),
                 &format!("{base}download/"),
                 "binary",
@@ -311,7 +312,7 @@ mod tests {
                 .build()
                 .unwrap();
             rt.block_on(run_update(
-                &reqwest::Client::builder().no_proxy().build().unwrap(),
+                &client_builder().no_proxy().build().unwrap(),
                 &format!("{base}latest"),
                 &format!("{base}download/"),
                 "binary",

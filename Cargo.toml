@@ -26,9 +26,10 @@ oxc_semantic = "0.159"
 oxc_span = "0.159"
 oxc_transformer = "0.159"
 phf = { version = "0.14", features = ["macros"] }
-reqwest = { version = "0.13", default-features = false, features = ["default-tls", "http2", "system-proxy", "gzip", "brotli", "deflate", "zstd"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "system-proxy", "gzip", "brotli", "deflate", "zstd"] }
 rpassword = "7"
 rustc-hash = "2.1"
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 self-replace = "1.5.1"
 semver = "1"
 sha1 = "0.11"
