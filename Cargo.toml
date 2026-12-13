@@ -39,3 +39,8 @@ tempfile = "3"
 tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 unicode-width = { version = "0.2", default-features = false }
 xxhash-rust = { version = "0.8", default-features = false, features = ["xxh3"] }
+zstd = { version = "0.14", default-features = false }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
