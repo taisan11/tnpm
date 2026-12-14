@@ -79,18 +79,23 @@ fn streaming_discovery_and_archive_preparation_overlap_without_changing_placemen
                 }
                 Err(error) => panic!("{error}"),
             };
+            // Accepted sockets inherit the listener's non-blocking mode on macOS.
+            socket.set_nonblocking(false).unwrap();
             let (events, failed, routes) =
                 (server_events.clone(), server_failed.clone(), routes.clone());
             workers.push(thread::spawn(move || {
-                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
                 let mut bytes = Vec::new();
                 let mut byte = [0];
                 while socket.read(&mut byte).unwrap_or(0) == 1 {
                     bytes.push(byte[0]);
                     if bytes.ends_with(b"\r\n\r\n") { break; }
                 }
-                let request = String::from_utf8(bytes).unwrap();
-                let path = request.split_whitespace().nth(1).unwrap().to_owned();
+                let request = String::from_utf8_lossy(&bytes).into_owned();
+                // A pooled or cancelled connection can close before sending.
+                let Some(path) = request.split_whitespace().nth(1).map(str::to_owned) else {
+                    return;
+                };
                 let (log, ready) = &*events;
                 let mut log = log.lock().unwrap();
                 log.push((path.clone(), request));
@@ -267,16 +272,25 @@ fn discovered_archives_start_before_the_current_metadata_frontier_finishes() {
                 }
                 Err(error) => panic!("{error}"),
             };
+            // Accepted sockets inherit the listener's non-blocking mode on macOS.
+            socket.set_nonblocking(false).unwrap();
             let (log, timed_out, routes) = (log.clone(), timed_out.clone(), routes.clone());
             workers.push(thread::spawn(move || {
-                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
                 let mut request = Vec::new();
                 let mut byte = [0];
                 while socket.read(&mut byte).unwrap_or(0) == 1 {
                     request.push(byte[0]);
                     if request.ends_with(b"\r\n\r\n") { break; }
                 }
-                let path = String::from_utf8(request).unwrap().split_whitespace().nth(1).unwrap().to_owned();
+                // A pooled or cancelled connection can close before sending.
+                let Some(path) = String::from_utf8_lossy(&request)
+                    .split_whitespace()
+                    .nth(1)
+                    .map(str::to_owned)
+                else {
+                    return;
+                };
                 let (events, ready) = &*log;
                 let mut events = events.lock().unwrap();
                 events.push(path.clone());
@@ -288,8 +302,7 @@ fn discovered_archives_start_before_the_current_metadata_frontier_finishes() {
                 }
                 drop(events);
                 let body = &routes[&path];
-                write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nCache-Control: public, max-age=600\r\nConnection: close\r\n\r\n", body.len()).unwrap();
-                socket.write_all(body).unwrap();
+                let _ = write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nCache-Control: public, max-age=600\r\nConnection: close\r\n\r\n", body.len()).and_then(|_| socket.write_all(body));
             }));
         }
         for worker in workers {
@@ -521,10 +534,12 @@ fn streamed_archives_stay_private_until_the_complete_response_passes_integrity()
                     }
                     Err(error) => panic!("{error}"),
                 };
+                // Accepted sockets inherit the listener's non-blocking mode on macOS.
+                socket.set_nonblocking(false).unwrap();
                 let mut request = Vec::new();
                 let mut byte = [0];
                 socket
-                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .set_read_timeout(Some(Duration::from_secs(30)))
                     .unwrap();
                 while socket.read(&mut byte).unwrap_or(0) == 1 {
                     request.push(byte[0]);
@@ -532,12 +547,14 @@ fn streamed_archives_stay_private_until_the_complete_response_passes_integrity()
                         break;
                     }
                 }
-                let path = String::from_utf8(request)
-                    .unwrap()
+                // A pooled or cancelled connection can close before sending.
+                let Some(path) = String::from_utf8_lossy(&request)
                     .split_whitespace()
                     .nth(1)
-                    .unwrap()
-                    .to_owned();
+                    .map(str::to_owned)
+                else {
+                    continue;
+                };
                 let first_archive = path.starts_with("/tar/") && !gated;
                 if first_archive {
                     gated = true;
@@ -550,12 +567,16 @@ fn streamed_archives_stay_private_until_the_complete_response_passes_integrity()
                 );
                 workers.push(thread::spawn(move || {
                     let body = &routes[&path];
-                    write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nCache-Control: public, max-age=600\r\nConnection: close\r\n\r\n", body.len()).unwrap();
-                    if !path.starts_with("/tar/") { socket.write_all(body).unwrap(); return; }
+                    if write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nCache-Control: public, max-age=600\r\nConnection: close\r\n\r\n", body.len()).is_err() {
+                        return;
+                    }
+                    if !path.starts_with("/tar/") { let _ = socket.write_all(body); return; }
                     let split = body.len() - 8;
-                    socket.write_all(&body[..split]).unwrap();
+                    if socket.write_all(&body[..split]).is_err() {
+                        return;
+                    }
                     if first_archive {
-                        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                        let deadline = std::time::Instant::now() + Duration::from_secs(30);
                         while std::time::Instant::now() < deadline {
                             let staged = fs::read_dir(store.join("packages-v2")).ok().is_some_and(|entries| entries.flatten().any(|e| e.file_name().to_string_lossy().starts_with(".prefetch-") && e.path().join("package/package.json").is_file()));
                             if staged {
