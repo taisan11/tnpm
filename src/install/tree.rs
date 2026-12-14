@@ -614,7 +614,7 @@ pub(super) async fn materialize(
     {
         import_method = import_method.private();
     }
-    let mut detached = import_method == import_method.private()
+    let detached = import_method == import_method.private()
         && !modules_existed
         && !lock.packages.values().any(|entry| flag(entry, "link"));
     profile.mark("scan_schedule_ms");

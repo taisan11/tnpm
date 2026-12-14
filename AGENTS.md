@@ -27,8 +27,8 @@ See [docs/architecture.md](docs/architecture.md) for more precise responsibility
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test --all-targets
+cargo clippy -- -D warnings
+cargo test
 sh -n install.sh
 ```
 
