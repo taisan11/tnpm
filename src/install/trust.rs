@@ -33,10 +33,13 @@ impl Trust {
     pub(super) fn allows(&self, entry: &Value, data: &Value) -> bool {
         // Project workspaces are first-party; never read permissions from dependencies.
         entry.get("link") == Some(&Value::Bool(true))
-            || (entry.str("name") == data.str("name")
-                && entry
-                    .str("name")
-                    .is_some_and(|name| self.names.contains(name)))
+            || (entry.str("name") == data.str("name") && self.trusts_name(entry))
+    }
+
+    pub(super) fn trusts_name(&self, entry: &Value) -> bool {
+        entry
+            .str("name")
+            .is_some_and(|name| self.names.contains(name))
     }
 
     pub(super) fn has_scripts(directory: &Path, data: &Value, entry: &Value) -> bool {

@@ -39,6 +39,14 @@ impl ImportMethod {
         }
     }
 
+    pub(super) fn private(self) -> Self {
+        match self {
+            Self::Auto => Self::CloneOrCopy,
+            Self::Hardlink => Self::Copy,
+            method => method,
+        }
+    }
+
     fn clones(self) -> bool {
         matches!(self, Self::Auto | Self::CloneOrCopy)
     }
