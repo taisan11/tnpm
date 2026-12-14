@@ -2,8 +2,7 @@ name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -15,29 +14,21 @@ concurrency:
 
 jobs:
   build:
-    name: Build ${{ matrix.target }}
+    name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    env:
-      SCCACHE_GHA_ENABLED: 'true'
-      RUSTC_WRAPPER: sccache
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-          - os: macos-15
-            target: aarch64-apple-darwin
-          - os: windows-2025
-            target: x86_64-pc-windows-msvc
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: windows-2025, target: x86_64-pc-windows-msvc }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
       - uses: dtolnay/rust-toolchain@stable
@@ -46,56 +37,38 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-          cache-targets: false
-          cache-bin: false
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      - name: Verify tag and package version
+          cache-on-failure: true
+      - name: Verify tag matches Cargo.toml
         if: github.ref_type == 'tag'
-        shell: python
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
+        shell: bash
         run: |
-          import os, sys, tomllib
-          with open('Cargo.toml', 'rb') as f:
-              version = tomllib.load(f)['package']['version']
-          if os.environ['REF_TYPE'] != 'tag' or os.environ['REF_NAME'] != 'v' + version:
-              sys.exit('Run on a v<version> tag matching Cargo.toml')
-      - name: Test updater
-        run: cargo test --locked --bin tnpm commands::upgrade::tests
-      - name: Test tsrs bundler
-        run: python -m unittest discover -s .github/scripts -p test_bundle_tsrs.py
-      - name: Bundle tsrs into release binary
-        run: python .github/scripts/bundle_tsrs.py
-      - name: Build
-        run: cargo build --locked --release --target ${{ matrix.target }}
-      - name: Prepare binary
-        shell: python
-        env:
-          TARGET: ${{ matrix.target }}
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          test "$GITHUB_REF_NAME" = "v$version" || {
+            echo "tag $GITHUB_REF_NAME does not match v$version"
+            exit 1
+          }
+      - name: Test helper scripts
         run: |
-          import os, pathlib, shutil
-          target = os.environ['TARGET']
-          suffix = '.exe' if 'windows' in target else ''
-          binary = pathlib.Path(f'target/{target}/release/tnpm{suffix}')
-          size = binary.stat().st_size
-          limit = 30_000_000
-          print(f'{target}: {size:,} bytes (limit: {limit:,})')
-          if size > limit:
-              raise SystemExit(f'{target}: release binary exceeds {limit:,} bytes')
-          pathlib.Path('release').mkdir()
-          shutil.copyfile(binary, f'release/tnpm-{target}{suffix}')
-      - name: Smoke test embedded tsrs
-        shell: python
-        env:
-          TARGET: ${{ matrix.target }}
+          cargo test --locked --bin tnpm commands::upgrade::tests
+          python -m unittest discover -s .github/scripts -p test_bundle_tsrs.py
+      - run: python .github/scripts/bundle_tsrs.py
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Package and smoke test
+        shell: bash
         run: |
-          import os, pathlib, subprocess
-          target = os.environ['TARGET']
-          suffix = '.exe' if 'windows' in target else ''
-          binary = pathlib.Path(f'target/{target}/release/tnpm{suffix}').resolve()
-          subprocess.run([binary, '--tnpm-tsrs-shim', '.', '--version'], check=True)
-      - uses: actions/upload-artifact@v4
+          suffix=""
+          if [[ "${{ matrix.target }}" == *windows* ]]; then suffix='.exe'; fi
+          binary="target/${{ matrix.target }}/release/tnpm$suffix"
+          size=$(wc -c < "$binary")
+          echo "${{ matrix.target }}: $size bytes (limit: 30000000)"
+          if [ "$size" -gt 30000000 ]; then
+            echo "release binary exceeds 30000000 bytes"
+            exit 1
+          fi
+          mkdir -p release
+          cp "$binary" "release/tnpm-${{ matrix.target }}$suffix"
+          "./$binary" --tnpm-tsrs-shim . --version
+      - uses: actions/upload-artifact@v7
         with:
           name: tnpm-${{ matrix.target }}
           path: release/*
@@ -108,20 +81,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
       - name: Create checksums
-        run: |
-          cd dist
-          sha256sum tnpm-* > SHA256SUMS
+        working-directory: dist
+        run: sha256sum tnpm-* > SHA256SUMS
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        shell: bash
         run: |
           flags=(--verify-tag --generate-notes)
           if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+- ]]; then flags+=(--prerelease); fi

@@ -3,7 +3,7 @@ name: Validate Rust changes
 on:
   push:
     branches: [main]
-    paths-ignore:
+    paths-ignore: &paths-ignore
       - 'docs/**'
       - '**/*.md'
       - 'benchmarks/**'
@@ -11,13 +11,7 @@ on:
       - '.github/workflows/release.yml'
       - 'LICENSE*'
   pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'benchmarks/**'
-      - '.github/workflows/docs.yml'
-      - '.github/workflows/release.yml'
-      - 'LICENSE*'
+    paths-ignore: *paths-ignore
   workflow_dispatch:
 
 permissions:
@@ -35,33 +29,28 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Formatting
-        run: cargo fmt --all -- --check
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - name: Check
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Tests
-        run: cargo test --locked --all-targets
-      - name: Installer syntax
-        run: sh -n install.sh
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --all-targets
+      - run: sh -n install.sh
 
-  windows-isolated:
+  windows:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Verify Windows junction and hardlink implementation
-        run: cargo test --locked --test commands windows_uses_directory_junctions_and_hardlinked_payloads -- --nocapture
+      - run: cargo test --locked --test commands windows_uses_directory_junctions_and_hardlinked_payloads -- --nocapture
