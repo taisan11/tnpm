@@ -614,7 +614,7 @@ pub(super) async fn materialize(
     {
         import_method = import_method.private();
     }
-    let detached = import_method == import_method.private()
+    let mut detached = import_method == import_method.private()
         && !modules_existed
         && !lock.packages.values().any(|entry| flag(entry, "link"));
     profile.mark("scan_schedule_ms");
@@ -777,6 +777,12 @@ pub(super) async fn materialize(
                         build_fingerprint(ctx, &lock.packages[path], &data, &directory);
                     if !changed.contains(path) && builds.get(path) == Some(&fingerprint) {
                         continue;
+                    }
+                    // A trusted hook can write anywhere under the tree, so packages
+                    // still sharing inodes with the cache must be detached first.
+                    if !detached {
+                        detach_graph(ctx, root, lock)?;
+                        detached = true;
                     }
                     let is_workspace = flag(&lock.packages[path], "link");
                     for event in ["preinstall", "install", "postinstall", "prepare"] {
