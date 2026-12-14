@@ -16,11 +16,10 @@ fn package_commands_list_actual_changes_in_both_layouts() {
             all.extend_from_slice(args);
             f.ok(&all)
         };
-        assert_eq!(
-            run("install", &[]),
-            "+ app@1.0.0\n+ leaf@1.0.0\n\ninstalled 2 packages\n"
-        );
+        assert_eq!(run("install", &[]), "+ app@1.0.0\n\ninstalled 2 packages\n");
         assert_eq!(run("install", &[]), "No package changes.\n");
+        f.releases("leaf", "1.1.0", &[("1.0.0", ""), ("1.1.0", "")]);
+        assert_eq!(run("update", &["--no-cache"]), "updated 1 package\n");
         f.releases(
             "app",
             "1.1.0",
@@ -28,11 +27,11 @@ fn package_commands_list_actual_changes_in_both_layouts() {
         );
         assert_eq!(
             run("add", &["extra", "--no-cache"]),
-            "~ app 1.0.0 -> 1.1.0\n+ extra@1.0.0\n- leaf@1.0.0\n\ninstalled 1 package, updated 1 package, removed 1 package\n"
+            "~ app 1.0.0 -> 1.1.0\n+ extra@1.0.0\n\ninstalled 1 package, updated 1 package, removed 1 package\n"
         );
         assert_eq!(
             run("remove", &["app"]),
-            "- app@1.1.0\n- extra@1.0.0\n\nremoved 2 packages\n"
+            "- app@1.1.0\n\nremoved 2 packages\n"
         );
         assert_eq!(run("uninstall", &["app"]), "No package changes.\n");
     }
@@ -69,6 +68,27 @@ fn package_results_include_versionless_workspace_links() {
             assert!(f.root.join("packages/local/package.json").is_file());
         }
     }
+}
+
+#[test]
+fn package_results_list_removed_workspace_direct_dependencies() {
+    let f = Fixture::new();
+    f.single("app", r#", "dependencies":{"leaf":"1"}"#);
+    f.single("leaf", "");
+    f.file("package.json", r#"{"workspaces":["packages/*"]}"#);
+    f.file(
+        "packages/web/package.json",
+        r#"{"name":"web","dependencies":{"app":"^1.0.0"}}"#,
+    );
+    assert_eq!(
+        f.ok(&["install", "--ignore-scripts"]),
+        "+ app@1.0.0\n+ web\n\ninstalled 3 packages\n"
+    );
+    f.file("packages/web/package.json", r#"{"name":"web"}"#);
+    assert_eq!(
+        f.ok(&["update", "--ignore-scripts"]),
+        "- app@1.0.0\n\nremoved 2 packages\n"
+    );
 }
 
 #[test]
@@ -342,9 +362,7 @@ fn install_and_update_json_keep_lifecycle_output_on_stderr() {
         assert!(error.contains("Running scripts ["));
         assert!(error.contains("root-preinstall-marker"));
         assert!(error.contains("root-postinstall-marker"));
-        if command == "install" {
-            assert!(error.contains("dependency-install-marker"));
-        }
+        assert!(!error.contains("dependency-install-marker"));
     }
     let output = f.invoke(&["update", "--json", "--ignore-scripts"]);
     assert!(output.status.success());
@@ -355,6 +373,57 @@ fn install_and_update_json_keep_lifecycle_output_on_stderr() {
     assert_eq!(output.status.code(), Some(9));
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("failed-script-marker"));
+}
+
+#[test]
+#[cfg(unix)]
+fn dependency_lifecycle_and_native_build_output_is_suppressed_unless_it_fails() {
+    let f = Fixture::new();
+    f.single(
+        "prebuild-dep",
+        r#", "scripts":{"install":"echo node-pre-gyp-stdout; echo node-pre-gyp-stderr >&2"}"#,
+    );
+    f.file(
+        "native-dep/package.json",
+        r#"{"name":"native-dep","version":"1.0.0"}"#,
+    );
+    f.file("native-dep/binding.gyp", "{}");
+    f.file(
+        "gyp.cjs",
+        "console.log('node-gyp-stdout'); console.error('node-gyp-stderr');",
+    );
+    f.file(
+        "package.json",
+        r#"{"dependencies":{"prebuild-dep":"1","native-dep":"file:native-dep"},"trustedDependencies":["prebuild-dep","native-dep"]}"#,
+    );
+    let output = f
+        .command()
+        .args(["install"])
+        .env("npm_config_node_gyp", f.root.join("gyp.cjs"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains("node-pre-gyp"), "{stdout}");
+    assert!(!stdout.contains("node-gyp"), "{stdout}");
+    assert!(!stderr.contains("node-pre-gyp"), "{stderr}");
+    assert!(!stderr.contains("node-gyp"), "{stderr}");
+
+    f.single(
+        "broken-dep",
+        r#", "scripts":{"install":"echo broken-stdout; echo broken-stderr >&2; exit 6"}"#,
+    );
+    f.file(
+        "package.json",
+        r#"{"dependencies":{"broken-dep":"1"},"trustedDependencies":["broken-dep"]}"#,
+    );
+    let output = f.invoke(&["install", "--json"]);
+    assert_eq!(output.status.code(), Some(6));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("broken-stdout"), "{stderr}");
+    assert!(stderr.contains("broken-stderr"), "{stderr}");
 }
 
 #[test]

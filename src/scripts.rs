@@ -26,6 +26,15 @@ pub fn check(status: ExitStatus) -> Result<()> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum OutputMode {
+    Inherit,
+    StdoutToStderr,
+    QuietOnSuccess,
+}
+
+const MAX_CAPTURED_OUTPUT: usize = 1024 * 1024;
+
 pub fn command(
     root: &Path,
     manifest: &Value,
@@ -35,7 +44,15 @@ pub fn command(
     extra: Option<&Path>,
     engine: Engine,
 ) -> Result<()> {
-    command_output(root, manifest, event, (text, args), extra, engine, false)
+    command_output(
+        root,
+        manifest,
+        event,
+        (text, args),
+        extra,
+        engine,
+        OutputMode::Inherit,
+    )
 }
 
 fn command_output(
@@ -45,7 +62,7 @@ fn command_output(
     (text, args): (&str, &[String]),
     extra: Option<&Path>,
     engine: Engine,
-    stdout_to_stderr: bool,
+    mode: OutputMode,
 ) -> Result<()> {
     let shim = engine.shim()?;
     let paths = script_paths(root, shim.as_ref(), extra);
@@ -87,17 +104,24 @@ fn command_output(
         .env("npm_package_version", manifest.str("version").unwrap_or(""))
         .env("npm_execpath", env::current_exe()?)
         .env("INIT_CWD", env::current_dir()?);
-    if stdout_to_stderr {
+    if matches!(mode, OutputMode::StdoutToStderr) {
         child.stdout(std::process::Stdio::from(std::io::stderr()));
     }
-    // On a real terminal, hand stdio to the child so `isatty` works, matching
-    // npm. Keep forwarding when output is redirected (JSON, CI, pipes).
-    let inherit = !stdout_to_stderr && io::stdout().is_terminal() && io::stderr().is_terminal();
-    let status = if crate::util::style::progress::active() && !inherit {
-        streaming_status(&mut child, stdout_to_stderr)
-    } else {
-        crate::util::style::progress::finish();
-        child.status().map_err(Into::into)
+    let status = match mode {
+        OutputMode::QuietOnSuccess => captured_status(&mut child),
+        OutputMode::Inherit | OutputMode::StdoutToStderr => {
+            let stdout_to_stderr = matches!(mode, OutputMode::StdoutToStderr);
+            // On a real terminal, hand stdio to the child so `isatty` works, matching
+            // npm. Keep forwarding when output is redirected (JSON, CI, pipes).
+            let inherit =
+                !stdout_to_stderr && io::stdout().is_terminal() && io::stderr().is_terminal();
+            if crate::util::style::progress::active() && !inherit {
+                streaming_status(&mut child, stdout_to_stderr)
+            } else {
+                crate::util::style::progress::finish();
+                child.status().map_err(Into::into)
+            }
+        }
     }
     .with_context(|| format!("could not run {event} script"))?;
     check(status).with_context(|| format!("{event} script failed"))
@@ -196,6 +220,67 @@ fn streaming_status(command: &mut Command, stdout_to_stderr: bool) -> Result<Exi
     result
 }
 
+fn capture_output(mut input: impl Read, output: &Mutex<Vec<u8>>) -> io::Result<()> {
+    let mut buffer = [0; 8192];
+    loop {
+        let length = match input.read(&mut buffer) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if length == 0 {
+            break;
+        }
+        let mut captured = output.lock().unwrap_or_else(|e| e.into_inner());
+        let remaining = MAX_CAPTURED_OUTPUT.saturating_sub(captured.len());
+        if remaining > 0 {
+            captured.extend_from_slice(&buffer[..length.min(remaining)]);
+        }
+    }
+    Ok(())
+}
+
+fn captured_status(command: &mut Command) -> Result<ExitStatus> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child
+        .stdout
+        .take()
+        .context("script stdout pipe is missing")?;
+    let stderr = child
+        .stderr
+        .take()
+        .context("script stderr pipe is missing")?;
+    let captured = Mutex::new(Vec::new());
+    let status = std::thread::scope(|scope| -> Result<ExitStatus> {
+        let stdout = scope.spawn(|| capture_output(stdout, &captured));
+        let stderr = scope.spawn(|| capture_output(stderr, &captured));
+        let status = child.wait()?;
+        stdout
+            .join()
+            .map_err(|_| anyhow::anyhow!("script stdout capture failed"))??;
+        stderr
+            .join()
+            .map_err(|_| anyhow::anyhow!("script stderr capture failed"))??;
+        Ok(status)
+    })?;
+    if !status.success() {
+        let captured = captured.into_inner().unwrap_or_else(|e| e.into_inner());
+        if !captured.is_empty() {
+            crate::util::style::progress::finish();
+            let mut stderr = io::stderr().lock();
+            let _ = stderr.write_all(&captured);
+            if !captured.ends_with(b"\n") {
+                let _ = stderr.write_all(b"\n");
+            }
+            let _ = stderr.flush();
+        }
+    }
+    Ok(status)
+}
+
 #[cfg(not(windows))]
 pub fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
@@ -213,7 +298,15 @@ pub fn lifecycle_with_bin(
     engine: Engine,
 ) -> Result<()> {
     if let Some(text) = manifest.get("scripts").and_then(|s| s.str(event)) {
-        command_output(root, manifest, event, (text, &[]), extra, engine, false)?;
+        command_output(
+            root,
+            manifest,
+            event,
+            (text, &[]),
+            extra,
+            engine,
+            OutputMode::Inherit,
+        )?;
     }
     Ok(())
 }
@@ -226,13 +319,13 @@ pub fn implicit_native(root: &Path, manifest: &Value) -> bool {
             .all(|s| manifest.get("scripts").and_then(|v| v.str(s)).is_none())
 }
 
-pub fn native_build(root: &Path, manifest: &Value, json: bool, engine: Engine) -> Result<()> {
+pub fn native_build(root: &Path, manifest: &Value, mode: OutputMode, engine: Engine) -> Result<()> {
     let command = if let Some(path) = std::env::var_os("npm_config_node_gyp") {
         format!("node {} rebuild", quote(&path.to_string_lossy()))
     } else {
         "node-gyp rebuild".to_owned()
     };
-    command_output(root, manifest, "install", (&command, &[]), None, engine, json)
+    command_output(root, manifest, "install", (&command, &[]), None, engine, mode)
         .context("native build failed; install node-gyp, Python, and a C/C++ toolchain or set npm_config_node_gyp")
 }
 
@@ -243,16 +336,23 @@ pub fn lifecycle_output(
     stdout_to_stderr: bool,
     engine: Engine,
 ) -> Result<()> {
+    let mode = if stdout_to_stderr {
+        OutputMode::StdoutToStderr
+    } else {
+        OutputMode::Inherit
+    };
+    lifecycle_with_mode(root, manifest, event, mode, engine)
+}
+
+pub fn lifecycle_with_mode(
+    root: &Path,
+    manifest: &Value,
+    event: &str,
+    mode: OutputMode,
+    engine: Engine,
+) -> Result<()> {
     if let Some(text) = manifest.get("scripts").and_then(|s| s.str(event)) {
-        command_output(
-            root,
-            manifest,
-            event,
-            (text, &[]),
-            None,
-            engine,
-            stdout_to_stderr,
-        )?;
+        command_output(root, manifest, event, (text, &[]), None, engine, mode)?;
     }
     Ok(())
 }

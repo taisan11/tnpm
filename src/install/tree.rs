@@ -778,15 +778,17 @@ pub(super) async fn materialize(
                     if !changed.contains(path) && builds.get(path) == Some(&fingerprint) {
                         continue;
                     }
-                    if !detached {
-                        detach_graph(ctx, root, lock)?;
-                        detached = true;
-                    }
+                    let is_workspace = flag(&lock.packages[path], "link");
                     for event in ["preinstall", "install", "postinstall", "prepare"] {
                         if event == "prepare" && lock.packages[path].str("tnpmSpec").is_none() {
                             continue;
                         }
-                        if let Err(error) = ctx.lifecycle(&directory, &data, event) {
+                        let result = if is_workspace {
+                            ctx.lifecycle(&directory, &data, event)
+                        } else {
+                            ctx.dependency_lifecycle(&directory, &data, event)
+                        };
+                        if let Err(error) = result {
                             if !flag(&lock.packages[path], "optional") {
                                 return Err(error);
                             }

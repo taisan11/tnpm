@@ -2,7 +2,7 @@
 
 ## パッケージ操作の結果
 
-`install` / `add`、`update`、`remove` / `uninstall` は、実際の `node_modules` の操作前後を比較し、追加（`+`）、更新（`~`）、削除（`-`）を stdout に表示します。推移的依存も対象で、ネストした依存はインストール先を含む名前で区別します。
+`install` / `add`、`update`、`remove` / `uninstall` は、実際の `node_modules` の操作前後を比較し、直接依存（および workspace）の追加（`+`）、更新（`~`）、削除（`-`）を stdout に表示します。末尾のパッケージ数は推移的依存を含む全体の変更件数を表示します。推移的依存のみが変化した場合は一覧を省き、件数だけを表示します。
 
 ```text
 + foo@1.2.0
@@ -36,7 +36,7 @@ installed 1 package, updated 1 package, removed 1 package
 
 mode は `installed` / `lockfile` / `planned`、各変更の kind は `added` / `updated` / `removed` です。追加・削除で存在しない側や、バージョンのないパッケージのバージョンは null です。変更なしでも `updated: 0` と空の changes 配列を返します。
 
-インストール・更新系の `--json` 実行時は lifecycle スクリプトの標準出力も stderr に流し、stdout の JSON を保ちます。明示的な `run` / `exec` の実行結果は従来どおり stdout です。
+インストール・更新時の依存パッケージの lifecycle スクリプト（暗黙の `node-gyp rebuild` や `node-pre-gyp` を含む）は、成功時は出力を省略し、失敗時のみ捕捉した出力を stderr に表示します。ルートおよび workspace の lifecycle スクリプトはそのまま出力します。インストール・更新系の `--json` 実行時はルート／workspace の lifecycle スクリプトの標準出力も stderr に流し、stdout の JSON を保ちます。明示的な `run` / `exec` の実行結果は従来どおり stdout です。
 
 ## outdated の対象なし
 

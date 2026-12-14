@@ -189,7 +189,7 @@ fn workspace_hooks_are_first_party_and_exec_inherits_only_project_trust() {
     assert!(f.root.join("packages/a/built.txt").is_file());
     f.single(
         "tool",
-        r#", "bin":{"tool":"bin/cli.sh"},"scripts":{"install":"echo exec-built-marker"}"#,
+        r#", "bin":{"tool":"bin/cli.sh"},"scripts":{"install":"echo exec-built-marker; echo built > \"$INIT_CWD/exec-built.txt\""}"#,
     );
     let out = f.invoke(&["exec", "--json", "tool"]);
     assert!(
@@ -197,7 +197,8 @@ fn workspace_hooks_are_first_party_and_exec_inherits_only_project_trust() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(String::from_utf8_lossy(&out.stderr).contains("exec-built-marker"));
+    assert!(f.root.join("exec-built.txt").is_file());
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("exec-built-marker"));
 }
 
 #[test]
