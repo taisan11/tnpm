@@ -96,6 +96,30 @@ impl<'a> Context<'a> {
         manifest: &Value,
         event: &str,
     ) -> Result<()> {
+        let mode = if self.options.json {
+            scripts::OutputMode::StdoutToStderr
+        } else {
+            scripts::OutputMode::Inherit
+        };
+        self.lifecycle_with_mode(root, manifest, event, mode)
+    }
+
+    pub(super) fn dependency_lifecycle(
+        &self,
+        root: &std::path::Path,
+        manifest: &Value,
+        event: &str,
+    ) -> Result<()> {
+        self.lifecycle_with_mode(root, manifest, event, scripts::OutputMode::QuietOnSuccess)
+    }
+
+    fn lifecycle_with_mode(
+        &self,
+        root: &std::path::Path,
+        manifest: &Value,
+        event: &str,
+        mode: scripts::OutputMode,
+    ) -> Result<()> {
         let native = event == "install" && scripts::implicit_native(root, manifest);
         if manifest.get("scripts").and_then(|s| s.str(event)).is_none() && !native {
             return Ok(());
@@ -103,9 +127,9 @@ impl<'a> Context<'a> {
         let label = format!("{} ({event})", root.display());
         self.progress.start(Phase::RunningScripts, &label);
         let result = if native {
-            scripts::native_build(root, manifest, self.options.json, self.engine)
+            scripts::native_build(root, manifest, mode, self.engine)
         } else {
-            scripts::lifecycle_output(root, manifest, event, self.options.json, self.engine)
+            scripts::lifecycle_with_mode(root, manifest, event, mode, self.engine)
         };
         self.progress.complete(Phase::RunningScripts, &label);
         result

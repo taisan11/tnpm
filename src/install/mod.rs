@@ -116,6 +116,15 @@ fn flag(data: &Value, key: &str) -> bool {
     data.get(key) == Some(&Value::Bool(true))
 }
 
+fn add_direct_manifest(direct: &mut BTreeSet<String>, manifest: &Value, parent: &str) {
+    for dep in lockfile::dependencies(manifest, true) {
+        direct.insert(lockfile::child("", &dep.name));
+        if !parent.is_empty() {
+            direct.insert(lockfile::child(parent, &dep.name));
+        }
+    }
+}
+
 fn materialize_summary(options: &Options) -> bool {
     match options.command.as_str() {
         "update" => false,
@@ -253,6 +262,21 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
     } else {
         None
     };
+    let mut direct = BTreeSet::new();
+    add_direct_manifest(&mut direct, &manifest, "");
+    if let Some(root_entry) = old.as_ref().and_then(|lock| lock.packages.get("")) {
+        add_direct_manifest(&mut direct, root_entry, "");
+    }
+    for workspace in ctx.workspaces.borrow().iter() {
+        let location = lockfile::child("", &workspace.name);
+        add_direct_manifest(&mut direct, &workspace.manifest, &location);
+        direct.insert(location);
+    }
+    if options.command == "uninstall" {
+        for name in &options.arguments {
+            direct.insert(lockfile::child("", name));
+        }
+    }
     let selected = if options.workspaces || !options.workspace.is_empty() {
         crate::workspaces::selected(&ctx.workspaces.borrow(), &options.workspace)?
             .iter()
@@ -385,6 +409,12 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
         }
     }
     let (effective, _) = sources::effective(root, &manifest)?;
+    add_direct_manifest(&mut direct, &effective, "");
+    for workspace in ctx.workspaces.borrow().iter() {
+        let location = lockfile::child("", &workspace.name);
+        add_direct_manifest(&mut direct, &workspace.manifest, &location);
+        direct.insert(location);
+    }
     profile.mark("setup_ms");
     let lock = resolve(
         &ctx,
@@ -410,7 +440,7 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
     if options.lock_only {
         ctx.warn_peers(&lock);
         if let Some(before) = &before {
-            report::print(options, before, &lock);
+            report::print(options, before, &lock, &direct);
         } else {
             summary(options, "locked", lock.packages.len().saturating_sub(1));
         }
@@ -420,7 +450,7 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
     materialize(&ctx, root, &effective, &lock, false).await?;
     profile.mark("materialize_ms");
     if let Some(before) = &before {
-        report::print(options, before, &tree::snapshot(&ctx, root)?);
+        report::print(options, before, &tree::snapshot(&ctx, root)?, &direct);
     }
     drop(lock);
     drop(effective);

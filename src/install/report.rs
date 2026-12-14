@@ -23,7 +23,12 @@ impl ChangeKind {
     }
 }
 
-pub(super) fn print(options: &Options, before: &Lockfile, after: &Lockfile) {
+pub(super) fn print(
+    options: &Options,
+    before: &Lockfile,
+    after: &Lockfile,
+    direct: &BTreeSet<String>,
+) {
     progress::finish();
     let paths: BTreeSet<_> = before
         .packages
@@ -32,7 +37,7 @@ pub(super) fn print(options: &Options, before: &Lockfile, after: &Lockfile) {
         .filter(|p| !p.is_empty())
         .collect();
     let mut changes = Vec::new();
-    let (mut added, mut updated, mut removed) = (0, 0, 0);
+    let (mut added, mut updated, mut removed, mut printed) = (0, 0, 0, 0);
     for path in paths {
         let old = before.packages.get(path);
         let new = after.packages.get(path);
@@ -57,18 +62,26 @@ pub(super) fn print(options: &Options, before: &Lockfile, after: &Lockfile) {
             change.set("location", Value::from(path.as_str()));
             changes.push(change);
         } else {
+            match kind {
+                ChangeKind::Added => added += 1,
+                ChangeKind::Removed => removed += 1,
+                ChangeKind::Updated => updated += 1,
+            }
+            if !direct.contains(path)
+                && old.and_then(|e| e.get("link")) != Some(&Value::Bool(true))
+                && new.and_then(|e| e.get("link")) != Some(&Value::Bool(true))
+            {
+                continue;
+            }
             let name = path.strip_prefix("node_modules/").unwrap_or(path);
             let line = match kind {
                 ChangeKind::Added => {
-                    added += 1;
                     to.map_or_else(|| format!("+ {name}"), |to| format!("+ {name}@{to}"))
                 }
                 ChangeKind::Removed => {
-                    removed += 1;
                     from.map_or_else(|| format!("- {name}"), |from| format!("- {name}@{from}"))
                 }
                 ChangeKind::Updated => {
-                    updated += 1;
                     let (from, to) = (from.unwrap_or("?"), to.unwrap_or("?"));
                     if let Some((old, new)) = names.filter(|_| identity_changed) {
                         format!("~ {name} {old}@{from} -> {new}@{to}")
@@ -78,6 +91,7 @@ pub(super) fn print(options: &Options, before: &Lockfile, after: &Lockfile) {
                 }
             };
             println!("{}", progress::escape_controls(&line));
+            printed += 1;
         }
     }
     if options.json {
@@ -103,7 +117,9 @@ pub(super) fn print(options: &Options, before: &Lockfile, after: &Lockfile) {
                 "No package changes.".to_owned()
             }
         } else {
-            println!();
+            if printed > 0 {
+                println!();
+            }
             let install = if options.lock_only {
                 "added"
             } else {
