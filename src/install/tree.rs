@@ -434,6 +434,13 @@ const ROOT_POSTINSTALL_EVENTS: [&str; 6] = [
     "postprepare",
 ];
 
+fn root_runs_postinstall_hooks(root: &Path, manifest: &Value) -> bool {
+    ROOT_POSTINSTALL_EVENTS
+        .iter()
+        .any(|event| manifest.get("scripts").and_then(|s| s.str(event)).is_some())
+        || scripts::implicit_native(root, manifest)
+}
+
 pub(super) async fn materialize(
     ctx: &Context<'_>,
     root: &Path,
@@ -573,11 +580,7 @@ pub(super) async fn materialize(
     if !jobs.is_empty() {
         fs::create_dir(&stage)?;
     }
-    let root_runs_hook = scripts_enabled
-        && (ROOT_POSTINSTALL_EVENTS
-            .iter()
-            .any(|event| manifest.get("scripts").and_then(|s| s.str(event)).is_some())
-            || scripts::implicit_native(root, manifest));
+    let root_runs_hook = scripts_enabled && root_runs_postinstall_hooks(root, manifest);
     let mut import_method = store::ImportMethod::configured(ctx);
     // Lock metadata predicts private staging, but only installed manifests authorize hooks.
     if root_runs_hook
@@ -789,7 +792,7 @@ pub(super) async fn materialize(
                     }
                 }
             }
-            if root_runs_hook && !detached {
+            if !detached && root_runs_postinstall_hooks(root, manifest) {
                 detach_graph(ctx, root, lock)?;
             }
             for event in ROOT_POSTINSTALL_EVENTS {

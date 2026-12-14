@@ -281,3 +281,40 @@ fn root_preinstall_detaches_previously_hardlinked_packages() {
         "module.exports = 42;\n"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn root_native_build_detected_after_placement_detaches_cache_links() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    f.single("app", "");
+    f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
+    f.file(
+        "fake-gyp.js",
+        "require('fs').writeFileSync('node_modules/app/index.js', 'root native build');",
+    );
+    symlink("node_modules/app/package.json", f.root.join("binding.gyp")).unwrap();
+    let out = f
+        .command()
+        .args(["install", "--package-import-method=hardlink"])
+        .env("npm_config_node_gyp", f.root.join("fake-gyp.js"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(f.root.join("node_modules/app/index.js")).unwrap(),
+        "root native build"
+    );
+    assert_eq!(
+        fs::read_to_string(
+            f.root
+                .join("home/.tnpm/cache/packages-v2/app@1.0.0/package/index.js")
+        )
+        .unwrap(),
+        "module.exports = 42;\n"
+    );
+}
