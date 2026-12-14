@@ -441,6 +441,26 @@ fn root_runs_postinstall_hooks(root: &Path, manifest: &Value) -> bool {
         || scripts::implicit_native(root, manifest)
 }
 
+fn predicts_dependency_hook(ctx: &Context<'_>, trust: &super::trust::Trust, entry: &Value) -> bool {
+    if !flag(entry, "link") && !trust.trusts_name(entry) {
+        return false;
+    }
+    if let Some(source) = entry.str("resolved").and_then(|s| s.strip_prefix("file:")) {
+        let directory = ctx.source_root.borrow().join(source);
+        if directory.is_dir() {
+            return manifest::read(&directory)
+                .ok()
+                .flatten()
+                .is_some_and(|data| {
+                    trust.allows(entry, &data)
+                        && super::trust::Trust::has_scripts(&directory, &data, entry)
+                });
+        }
+        return flag(entry, "hasInstallScript");
+    }
+    flag(entry, "hasInstallScript") || entry.get("tnpmSpec").is_some()
+}
+
 pub(super) async fn materialize(
     ctx: &Context<'_>,
     root: &Path,
@@ -582,17 +602,14 @@ pub(super) async fn materialize(
     }
     let root_runs_hook = scripts_enabled && root_runs_postinstall_hooks(root, manifest);
     let mut import_method = store::ImportMethod::configured(ctx);
-    // Lock metadata predicts private staging, but only installed manifests authorize hooks.
+    // Source manifests and lock metadata predict private staging; installed manifests authorize hooks.
     if root_runs_hook
         || (scripts_enabled
             && !jobs.is_empty()
             && selected.iter().any(|path| {
                 let entry = &lock.packages[path];
                 (jobs.binary_search(path).is_ok() || !builds.contains_key(path))
-                    && (flag(entry, "link")
-                        || (trust.trusts_name(entry)
-                            && (flag(entry, "hasInstallScript")
-                                || entry.get("tnpmSpec").is_some())))
+                    && predicts_dependency_hook(ctx, &trust, entry)
             }))
     {
         import_method = import_method.private();

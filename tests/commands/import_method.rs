@@ -113,6 +113,44 @@ fn hoisted_hardlinks_share_cache_but_copy_modes_isolate() {
 
 #[cfg(unix)]
 #[test]
+fn hookless_local_dependencies_preserve_registry_hardlinks() {
+    use std::os::unix::fs::MetadataExt;
+
+    let mut unlinked = Vec::new();
+    for (spec, manifest) in [
+        (
+            "workspace:*",
+            r#"{"workspaces":["packages/*"],"dependencies":{"app":"1","local":"workspace:*"}}"#,
+        ),
+        (
+            "file:packages/local",
+            r#"{"trustedDependencies":["local"],"dependencies":{"app":"1","local":"file:packages/local"}}"#,
+        ),
+    ] {
+        let f = Fixture::new();
+        f.single("app", "");
+        f.file("package.json", manifest);
+        f.file(
+            "packages/local/package.json",
+            r#"{"name":"local","version":"1.0.0"}"#,
+        );
+        f.ok(&["install", "--package-import-method=hardlink"]);
+        let installed = f.root.join("node_modules/app/index.js");
+        let cached = f
+            .root
+            .join("home/.tnpm/cache/packages-v2/app@1.0.0/package/index.js");
+        if fs::metadata(installed).unwrap().ino() != fs::metadata(cached).unwrap().ino() {
+            unlinked.push(spec);
+        }
+    }
+    assert!(
+        unlinked.is_empty(),
+        "registry files copied for {unlinked:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn bin_chmod_breaks_the_cache_link_and_keeps_executables_working() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let f = Fixture::new();
