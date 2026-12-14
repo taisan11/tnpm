@@ -264,8 +264,16 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
     };
     let mut direct = BTreeSet::new();
     add_direct_manifest(&mut direct, &manifest, "");
-    if let Some(root_entry) = old.as_ref().and_then(|lock| lock.packages.get("")) {
-        add_direct_manifest(&mut direct, root_entry, "");
+    if let Some(lock) = &old {
+        if let Some(root_entry) = lock.packages.get("") {
+            add_direct_manifest(&mut direct, root_entry, "");
+        }
+        for (path, entry) in &lock.packages {
+            if !path.is_empty() && flag(entry, "link") {
+                add_direct_manifest(&mut direct, entry, path);
+                direct.insert(path.clone());
+            }
+        }
     }
     for workspace in ctx.workspaces.borrow().iter() {
         let location = lockfile::child("", &workspace.name);

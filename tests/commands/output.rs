@@ -71,6 +71,27 @@ fn package_results_include_versionless_workspace_links() {
 }
 
 #[test]
+fn package_results_list_removed_workspace_direct_dependencies() {
+    let f = Fixture::new();
+    f.single("app", r#", "dependencies":{"leaf":"1"}"#);
+    f.single("leaf", "");
+    f.file("package.json", r#"{"workspaces":["packages/*"]}"#);
+    f.file(
+        "packages/web/package.json",
+        r#"{"name":"web","dependencies":{"app":"^1.0.0"}}"#,
+    );
+    assert_eq!(
+        f.ok(&["install", "--ignore-scripts"]),
+        "+ app@1.0.0\n+ web\n\ninstalled 3 packages\n"
+    );
+    f.file("packages/web/package.json", r#"{"name":"web"}"#);
+    assert_eq!(
+        f.ok(&["update", "--ignore-scripts"]),
+        "- app@1.0.0\n\nremoved 2 packages\n"
+    );
+}
+
+#[test]
 #[cfg(unix)]
 fn run_supports_separator_before_script_and_exposes_original_lifecycle_script() {
     let f = Fixture::new();
