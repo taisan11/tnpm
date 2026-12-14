@@ -425,6 +425,15 @@ fn detach_graph(ctx: &Context<'_>, root: &Path, lock: &Lockfile) -> Result<()> {
     Ok(())
 }
 
+const ROOT_POSTINSTALL_EVENTS: [&str; 6] = [
+    "install",
+    "postinstall",
+    "prepublish",
+    "preprepare",
+    "prepare",
+    "postprepare",
+];
+
 pub(super) async fn materialize(
     ctx: &Context<'_>,
     root: &Path,
@@ -519,7 +528,9 @@ pub(super) async fn materialize(
         }
         ctx.lifecycle(root, manifest, "preinstall")?;
     }
-    fs::create_dir_all(root.join("node_modules"))?;
+    let modules = root.join("node_modules");
+    let modules_existed = modules.try_exists()?;
+    fs::create_dir_all(&modules)?;
     let installed = scan(ctx, root)?;
     let mut changed = BTreeSet::new();
     let mut jobs: BTreeSet<_> = selected
@@ -562,7 +573,30 @@ pub(super) async fn materialize(
     if !jobs.is_empty() {
         fs::create_dir(&stage)?;
     }
-    let import_method = store::ImportMethod::configured(ctx);
+    let root_runs_hook = scripts_enabled
+        && (ROOT_POSTINSTALL_EVENTS
+            .iter()
+            .any(|event| manifest.get("scripts").and_then(|s| s.str(event)).is_some())
+            || scripts::implicit_native(root, manifest));
+    let mut import_method = store::ImportMethod::configured(ctx);
+    // Lock metadata predicts private staging, but only installed manifests authorize hooks.
+    if root_runs_hook
+        || (scripts_enabled
+            && !jobs.is_empty()
+            && selected.iter().any(|path| {
+                let entry = &lock.packages[path];
+                (jobs.binary_search(path).is_ok() || !builds.contains_key(path))
+                    && (flag(entry, "link")
+                        || (trust.trusts_name(entry)
+                            && (flag(entry, "hasInstallScript")
+                                || entry.get("tnpmSpec").is_some())))
+            }))
+    {
+        import_method = import_method.private();
+    }
+    let mut detached = import_method == import_method.private()
+        && !modules_existed
+        && !lock.packages.values().any(|entry| flag(entry, "link"));
     profile.mark("scan_schedule_ms");
     let result = async {
         let results: Vec<_> = stream::iter(jobs.iter().enumerate().map(|(i, path)| {
@@ -690,37 +724,6 @@ pub(super) async fn materialize(
         }
         profile.mark("placement_ms");
         let tree_unchanged = changed.is_empty() && installed.packages.keys().eq(selected.iter());
-        if scripts_enabled {
-            let mut hooks = [
-                "preinstall",
-                "install",
-                "postinstall",
-                "prepublish",
-                "preprepare",
-                "prepare",
-                "postprepare",
-            ]
-            .iter()
-            .any(|event| manifest.get("scripts").and_then(|s| s.str(event)).is_some())
-                || scripts::implicit_native(root, manifest);
-            for path in &selected {
-                if hooks {
-                    break;
-                }
-                let directory = root.join(path);
-                if let Some(data) = manifest::read(&directory)? {
-                    hooks = trust.allows(&lock.packages[path], &data)
-                        && super::trust::Trust::has_scripts(
-                            &directory,
-                            &data,
-                            &lock.packages[path],
-                        );
-                }
-            }
-            if hooks {
-                detach_graph(ctx, root, lock)?;
-            }
-        }
         let bins_exist = selected.iter().all(|path| {
             let data = &lock.packages[path];
             let modules = root.join(lockfile::parent(path)).join("node_modules/.bin");
@@ -755,6 +758,10 @@ pub(super) async fn materialize(
                     if !changed.contains(path) && builds.get(path) == Some(&fingerprint) {
                         continue;
                     }
+                    if !detached {
+                        detach_graph(ctx, root, lock)?;
+                        detached = true;
+                    }
                     for event in ["preinstall", "install", "postinstall", "prepare"] {
                         if event == "prepare" && lock.packages[path].str("tnpmSpec").is_none() {
                             continue;
@@ -782,14 +789,10 @@ pub(super) async fn materialize(
                     }
                 }
             }
-            for event in [
-                "install",
-                "postinstall",
-                "prepublish",
-                "preprepare",
-                "prepare",
-                "postprepare",
-            ] {
+            if root_runs_hook && !detached {
+                detach_graph(ctx, root, lock)?;
+            }
+            for event in ROOT_POSTINSTALL_EVENTS {
                 ctx.lifecycle(root, manifest, event)?;
             }
         }

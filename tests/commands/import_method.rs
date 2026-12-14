@@ -175,6 +175,90 @@ fn authorized_hooks_and_rebuild_detach_other_packages_as_well() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn warm_install_with_a_trusted_hook_keeps_the_whole_tree_private() {
+    use std::os::unix::fs::MetadataExt;
+
+    let f = Fixture::new();
+    f.single("mutator", r#", "scripts":{"install":"node -e \"require('fs').writeFileSync('index.js','self'); require('fs').writeFileSync('../other/index.js','sibling')\""}"#);
+    f.single("other", "");
+    f.file(
+        "package.json",
+        r#"{"dependencies":{"mutator":"1","other":"1"},"trustedDependencies":["mutator"]}"#,
+    );
+    f.ok(&[
+        "install",
+        "--ignore-scripts",
+        "--package-import-method=hardlink",
+    ]);
+    fs::remove_dir_all(f.root.join("node_modules")).unwrap();
+    f.ok(&["install", "--offline", "--package-import-method=hardlink"]);
+
+    for (name, content) in [("mutator", "self"), ("other", "sibling")] {
+        let installed = f.root.join(format!("node_modules/{name}"));
+        let cache = f
+            .root
+            .join(format!("home/.tnpm/cache/packages-v2/{name}@1.0.0/package"));
+        assert_eq!(
+            fs::read_to_string(installed.join("index.js")).unwrap(),
+            content
+        );
+        assert_eq!(
+            fs::read_to_string(cache.join("index.js")).unwrap(),
+            "module.exports = 42;\n"
+        );
+        assert_ne!(
+            fs::metadata(installed.join("package.json")).unwrap().ino(),
+            fs::metadata(cache.join("package.json")).unwrap().ino()
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unchanged_build_does_not_detach_cache_links_without_a_hook_run() {
+    use std::os::unix::fs::MetadataExt;
+
+    let f = Fixture::new();
+    f.single(
+        "mutator",
+        r#", "scripts":{"install":"echo built >> built.txt"}"#,
+    );
+    f.single("other", "");
+    f.file(
+        "package.json",
+        r#"{"dependencies":{"mutator":"1","other":"1"},"trustedDependencies":["mutator"]}"#,
+    );
+    f.file(".npmrc", "package-import-method=hardlink\n");
+    f.ok(&["install"]);
+
+    let cache = f
+        .root
+        .join("home/.tnpm/cache/packages-v2/other@1.0.0/package/index.js");
+    let other = f.root.join("node_modules/other/index.js");
+    fs::remove_file(&other).unwrap();
+    fs::hard_link(&cache, &other).unwrap();
+
+    f.ok(&["install", "--offline"]);
+    assert_eq!(
+        fs::read_to_string(f.root.join("node_modules/mutator/built.txt"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    assert_eq!(
+        fs::metadata(&other).unwrap().ino(),
+        fs::metadata(&cache).unwrap().ino()
+    );
+
+    f.file("node_modules/mutator/package.json", r#"{"name":"mutator","version":"1.0.0","scripts":{"install":"node -e \"require('fs').writeFileSync('../other/index.js','changed')\""} }"#);
+    f.ok(&["install", "--offline"]);
+    assert_eq!(fs::read_to_string(other).unwrap(), "changed");
+    assert_eq!(fs::read_to_string(cache).unwrap(), "module.exports = 42;\n");
+}
+
 #[test]
 fn root_preinstall_detaches_previously_hardlinked_packages() {
     let f = Fixture::new();
