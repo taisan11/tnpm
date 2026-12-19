@@ -9,10 +9,9 @@ tnpm は GitHub Releases で OS / CPU ごとの単体実行ファイルを配布
 | Windows | x64 | `tnpm-x86_64-pc-windows-msvc.exe` |
 | Linux（glibc 2.35 以上） | x64 | `tnpm-x86_64-unknown-linux-gnu` |
 | Linux（glibc 2.35 以上） | ARM64 | `tnpm-aarch64-unknown-linux-gnu` |
-| macOS | Intel | `tnpm-x86_64-apple-darwin` |
 | macOS | Apple Silicon | `tnpm-aarch64-apple-darwin` |
 
-Alpine Linux などの musl 環境向けバイナリは現時点で配布していません。
+Alpine Linux などの musl 環境や Intel Mac（x86_64）向けバイナリは現時点で配布していません。
 
 ## Windows（PowerShell）
 

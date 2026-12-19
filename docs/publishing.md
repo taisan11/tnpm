@@ -15,7 +15,7 @@ tnpm logout
 
 - 既定は Web ログインです。表示された URL を自分でブラウザに開いて認証してください。ブラウザの自動起動は行わず、最大約5分間完了を待ちます。`auth-type=legacy` を npmrc / `npm_config_auth_type` で指定することもできます。
 - Web API が HTTP 404 / 405 / 500 / 501 を返した場合は legacy にフォールバックします。legacy はユーザー名・パスワードをプロンプトで読みます。対話端末ではパスワードを非表示にし、パイプでは stdin の1行ずつを読みます。パスワードを CLI 引数や npmrc に保存する機能はありません。
-- `adduser --auth-type legacy` はメールアドレスも読み、レジストリにアカウント作成を要求します。実際に作成できるかはレジストリ次第です。Web モードは `login` と同じ認証 API を利用します。
+- `adduser --auth-type legacy` はメールアドレスも読み、レジストリにアカウント作成を要求します。実際に作成できるかはレジストリ次第です。Web モードは `login` と同じ認証 API を利用します。legacy ログインでレジストリが OTP を要求した場合も、下記の `npm-notice` 表示と1回の再試行を行います。
 - 成功時のみ **user npmrc**（既定 `~/.npmrc`、`--userconfig` / `npm_config_userconfig` で変更可能）に `//host/path/:_authToken` を保存します。同じ認証スコープの古い Basic 認証設定を除去し、他のキー・コメントは保持します。project npmrc は変更しません。
 - `--scope @team` は対象スコープのレジストリを選択し、ログイン時に `@team:registry` も user npmrc に保存します。`--registry` はスコープ設定より優先します。
 - user npmrc は一時ファイル経由で置き換え、Unix では mode 0600 にします。user npmrc 自体が symlink の場合は拒否します。Windows のアクセス制御は保存先ディレクトリから継承します。
@@ -44,7 +44,8 @@ tnpm --prefix ./packages/widget publish
 - **強制除外**: `node_modules`、`.git` / `.hg` / `.svn` / `.tnpm`、`.npmrc`、ignore ファイル、`.env` / `.env.*`、`*.pem` / `*.key`、`id_rsa` / `id_ed25519`、既存 `*.tgz`、主要 lockfile（`npm-shrinkwrap.json` も含む）、`.DS_Store`、`npm-debug.log`。symlink は参照先を辿らず除外します。これは npm より保守的な仕様です。
 - ファイル名をソートし、tar / gzip の時刻を固定して tarball を作ります。通常ファイルは mode 0644、実行可能ファイルと `bin` は 0755。SHA-512 integrity と SHA-1 shasum を計算してレジストリの公開メタデータに含めます。
 - `publishConfig` は文字列の `registry` / `tag` / `access` のみ対応し、その他は黙って無視せず拒否します。優先順位は CLI > publishConfig > 通常のレジストリ / npmrc 設定です。`access` は `public` / `restricted`、後者はスコープ付きのみ。tag は既定 `latest` で、バージョン・バージョン範囲は指定できません。
-- 公開にはレジストリ別のトークン・Basic 認証または client TLS identity が必要です。`--otp CODE` / npmrc の `otp` で OTP ヘッダーを送れます。レジストリが OTP を要求して失敗した場合は、コードを付けて再実行してください。ブラウザ MFA の追加チャレンジへの自動対応はありません。
+- 公開にはレジストリ別のトークン・Basic 認証または client TLS identity が必要です。`--otp CODE` / npmrc の `otp` で最初から `npm-otp` ヘッダーを送れます。
+- 公開・タグ変更・ログアウト・legacy ログインでレジストリが 2FA を要求する 401（`WWW-Authenticate: OTP`）を返した場合は、`npm-notice` ヘッダー（npmjs のセキュリティキー / パスキー認証 URL を含む）を stderr に表示します。OTP が未指定なら `Enter one-time password` とプロンプトして入力を読み、同じリクエストを1回だけ `npm-otp` 付きで再試行します。対話端末では入力を隠し、パイプでは stdin の1行を読みます。stdin が EOF の場合や `--otp` を指定済みの場合は再試行しません。パスキー URL を開いて得たトークンは `--otp` に渡すこともできます。ブラウザの自動起動や WebAuthn の自動ポーリングは行いません。
 - `pack --json` は1要素の配列、`publish --json` はオブジェクトで、`id` / `filename` / `size` / `unpackedSize` / `shasum` / `integrity` / `files` / `dryRun` を返します。`files` はパス・サイズ・mode。人間向け出力でもファイル一覧を stderr に表示します。
 
 ### lifecycle

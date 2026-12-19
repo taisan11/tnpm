@@ -1,7 +1,12 @@
 use crate::support::Fixture;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha512};
-use std::{collections::BTreeMap, fs, io::Read};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{Read, Write},
+    process::Stdio,
+};
 
 fn archive(bytes: &[u8]) -> BTreeMap<String, (Vec<u8>, u32)> {
     tar::Archive::new(flate2::read::GzDecoder::new(bytes))
@@ -246,6 +251,103 @@ fn publish_puts_authenticated_metadata_and_integrity_verified_attachment() {
     );
     assert!(!out.contains("publish-secret"));
     assert!(!f.root.join("demo-1.2.3.tgz").exists());
+}
+
+#[test]
+fn publish_handles_security_key_otp_challenge_by_prompting_and_retrying_once() {
+    let f = Fixture::new();
+    auth(&f);
+    f.file("package.json", r#"{"name":"demo","version":"1.2.3"}"#);
+    f.routes
+        .lock()
+        .unwrap()
+        .insert("/demo".into(), b"{}".to_vec());
+    let notice =
+        "Open https://www.npmjs.com/login/example to use your security key for authentication";
+    f.status_sequences
+        .lock()
+        .unwrap()
+        .insert("/demo".into(), [401, 200].into());
+    f.response_headers.lock().unwrap().insert(
+        "/demo".into(),
+        vec![
+            ("WWW-Authenticate".into(), "OTP".into()),
+            ("npm-notice".into(), notice.into()),
+        ],
+    );
+    let otp = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let mut child = f
+        .command()
+        .arg("publish")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("{otp}\n").as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "+ demo@1.2.3\n");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains(notice), "{stderr}");
+    assert!(stderr.contains("Enter one-time password"), "{stderr}");
+    assert!(!stderr.contains(otp), "{stderr}");
+    let writes = f.writes.lock().unwrap();
+    assert_eq!(writes.len(), 2);
+    assert!(!writes[0].3.to_ascii_lowercase().contains("npm-otp:"));
+    assert!(
+        writes[1]
+            .3
+            .to_ascii_lowercase()
+            .contains(&format!("npm-otp: {otp}"))
+    );
+    assert_eq!(writes[0].2, writes[1].2);
+}
+
+#[test]
+fn publish_security_key_challenge_without_otp_shows_notice_and_fails_noninteractively() {
+    let f = Fixture::new();
+    auth(&f);
+    f.file("package.json", r#"{"name":"demo","version":"1.2.3"}"#);
+    f.routes
+        .lock()
+        .unwrap()
+        .insert("/demo".into(), b"{}".to_vec());
+    let notice =
+        "Open https://www.npmjs.com/login/example to use your security key for authentication";
+    f.status_sequences
+        .lock()
+        .unwrap()
+        .insert("/demo".into(), [401].into());
+    f.response_headers.lock().unwrap().insert(
+        "/demo".into(),
+        vec![
+            ("WWW-Authenticate".into(), "OTP".into()),
+            ("npm-notice".into(), notice.into()),
+        ],
+    );
+    let out = f
+        .command()
+        .args(["publish", "--json"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains(notice), "{stderr}");
+    assert!(stderr.contains("requires a one-time password"), "{stderr}");
+    assert!(stderr.contains("--otp"), "{stderr}");
+    assert_eq!(f.writes.lock().unwrap().len(), 1);
 }
 
 #[test]

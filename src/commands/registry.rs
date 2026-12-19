@@ -1,7 +1,8 @@
 //! Uncached registry operations with bounded credential scope and redacted errors.
 use crate::{cli::Options, config::Config, json::Value};
 use anyhow::{Context, Result, bail, ensure};
-use reqwest::{Method, Response, Url};
+use reqwest::{Method, Response, StatusCode, Url, header::HeaderValue};
+use std::io::{self, IsTerminal, Write};
 
 pub(super) fn endpoint(base: &Url, segments: &[&str]) -> Url {
     let mut url = base.clone();
@@ -55,8 +56,57 @@ pub(super) async fn send(
     method: Method,
     url: &Url,
     body: Option<&Value>,
-    auth: Option<reqwest::header::HeaderValue>,
+    auth: Option<HeaderValue>,
     headers: &[(&str, &str)],
+) -> Result<Response> {
+    let mut otp = options
+        .otp
+        .clone()
+        .or_else(|| config.get("otp").map(str::to_owned));
+    let mut response = send_once(
+        config,
+        options,
+        &method,
+        url,
+        body,
+        auth.clone(),
+        headers,
+        otp.as_deref(),
+    )
+    .await?;
+    print_notice(&response);
+    if method != Method::GET
+        && otp.is_none()
+        && otp_challenge(&response)
+        && let Some(prompted) = prompt_otp()?
+    {
+        otp = Some(prompted);
+        response = send_once(
+            config,
+            options,
+            &method,
+            url,
+            body,
+            auth,
+            headers,
+            otp.as_deref(),
+        )
+        .await?;
+        print_notice(&response);
+    }
+    Ok(response)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn send_once(
+    config: &Config,
+    options: &Options,
+    method: &Method,
+    url: &Url,
+    body: Option<&Value>,
+    auth: Option<HeaderValue>,
+    headers: &[(&str, &str)],
+    otp: Option<&str>,
 ) -> Result<Response> {
     ensure!(
         !options.offline && !config.enabled("offline"),
@@ -64,7 +114,7 @@ pub(super) async fn send(
     );
     let mut request = config
         .registry_write_client(url)?
-        .request(method, url.clone())
+        .request(method.clone(), url.clone())
         .header("accept", "application/json")
         .header("user-agent", concat!("tnpm/", env!("CARGO_PKG_VERSION")));
     if let Some(auth) = auth {
@@ -73,9 +123,8 @@ pub(super) async fn send(
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    if let Some(otp) = options.otp.as_deref().or_else(|| config.get("otp")) {
-        let mut value =
-            reqwest::header::HeaderValue::from_str(otp).context("invalid OTP header")?;
+    if let Some(otp) = otp {
+        let mut value = HeaderValue::from_str(otp).context("invalid OTP header")?;
         value.set_sensitive(true);
         request = request.header("npm-otp", value);
     }
@@ -91,9 +140,62 @@ pub(super) async fn send(
         .map_err(|_| anyhow::anyhow!("registry request failed"))
 }
 
+fn print_notice(response: &Response) {
+    let Some(value) = response.headers().get("npm-notice") else {
+        return;
+    };
+    let text = String::from_utf8_lossy(value.as_bytes());
+    let notice: String = text
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(4096)
+        .collect();
+    if !notice.is_empty() {
+        eprintln!("npm notice: {notice}");
+    }
+}
+
+fn otp_challenge(response: &Response) -> bool {
+    response.status() == StatusCode::UNAUTHORIZED
+        && response
+            .headers()
+            .get("www-authenticate")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| {
+                value
+                    .split(|c: char| c == ',' || c.is_ascii_whitespace())
+                    .any(|part| part.eq_ignore_ascii_case("OTP"))
+            })
+}
+
+fn prompt_otp() -> Result<Option<String>> {
+    const LABEL: &str = "Enter one-time password";
+    let value = if io::stdin().is_terminal() {
+        rpassword::prompt_password(format!("{LABEL}: "))?
+    } else {
+        eprint!("{LABEL}: ");
+        io::stderr().flush()?;
+        let mut value = String::new();
+        if io::stdin().read_line(&mut value)? == 0 {
+            return Ok(None);
+        }
+        value.trim_end_matches(['\r', '\n']).to_owned()
+    };
+    ensure!(
+        !value.is_empty() && !value.chars().any(char::is_control),
+        "invalid one-time password"
+    );
+    Ok(Some(value))
+}
+
 pub(super) fn check(response: &Response) -> Result<()> {
     let status = response.status();
     if !status.is_success() {
+        if status == StatusCode::UNAUTHORIZED && otp_challenge(response) {
+            bail!(
+                "registry requires a one-time password; complete the security-key URL from npm-notice or pass --otp <code>"
+            );
+        }
         bail!(
             "registry returned HTTP {}; check credentials, permissions and --otp",
             status.as_u16()

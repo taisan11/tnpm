@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/taisan11/tnpm/main/install.sh | sh
 
 `~/.local/bin/tnpm` にインストールします。ディレクトリが PATH に含まれていない場合は、利用中のシェルの設定に追加してください。`curl` の代わりに `wget` でも実行できます（スクリプトを保存して `sh install.sh`）。
 
-公式ビルドは Linux x86_64 / ARM64（glibc 2.35 以上）、macOS Intel / Apple Silicon、Windows x64 に対応します。インストール先の変更、手動実行、ソースからのビルドは [インストールガイド](docs/installation.md) を参照してください。
+公式ビルドは Linux x86_64 / ARM64（glibc 2.35 以上）、macOS Apple Silicon、Windows x64 に対応します。Intel Mac はサポート対象外です。インストール先の変更、手動実行、ソースからのビルドは [インストールガイド](docs/installation.md) を参照してください。
 
 ## 使い始める
 

@@ -18,10 +18,13 @@ const MAX_METADATA: usize = 2 * 1024 * 1024;
 const MAX_BINARY: usize = 256 * 1024 * 1024;
 
 fn asset_name() -> Result<&'static str> {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
+    asset_name_for(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn asset_name_for(os: &str, arch: &str) -> Result<&'static str> {
+    match (os, arch) {
         ("linux", "x86_64") => Ok("tnpm-x86_64-unknown-linux-gnu"),
         ("linux", "aarch64") => Ok("tnpm-aarch64-unknown-linux-gnu"),
-        ("macos", "x86_64") => Ok("tnpm-x86_64-apple-darwin"),
         ("macos", "aarch64") => Ok("tnpm-aarch64-apple-darwin"),
         ("windows", "x86_64") => Ok("tnpm-x86_64-pc-windows-msvc.exe"),
         (os, arch) => bail!("no official tnpm release for {os}/{arch}"),
@@ -202,6 +205,28 @@ mod tests {
         process::Command,
         thread,
     };
+
+    #[test]
+    fn selects_official_assets_and_rejects_unsupported_platforms() {
+        assert_eq!(
+            asset_name_for("linux", "x86_64").unwrap(),
+            "tnpm-x86_64-unknown-linux-gnu"
+        );
+        assert_eq!(
+            asset_name_for("linux", "aarch64").unwrap(),
+            "tnpm-aarch64-unknown-linux-gnu"
+        );
+        assert_eq!(
+            asset_name_for("macos", "aarch64").unwrap(),
+            "tnpm-aarch64-apple-darwin"
+        );
+        assert_eq!(
+            asset_name_for("windows", "x86_64").unwrap(),
+            "tnpm-x86_64-pc-windows-msvc.exe"
+        );
+        let error = asset_name_for("macos", "x86_64").unwrap_err().to_string();
+        assert_eq!(error, "no official tnpm release for macos/x86_64");
+    }
 
     #[test]
     fn selects_only_newer_versions_with_unique_valid_digest() {

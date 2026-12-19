@@ -2,7 +2,7 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha512};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fs,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
@@ -19,6 +19,7 @@ use std::{
 type Authorizations = Arc<Mutex<Vec<(String, Option<String>)>>>;
 type Posts = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 type Writes = Arc<Mutex<Vec<(String, String, Vec<u8>, String)>>>;
+type ResponseHeaders = Arc<Mutex<HashMap<String, Vec<(String, String)>>>>;
 
 pub(crate) fn strip_ansi(text: &str) -> String {
     let mut chars = text.chars().peekable();
@@ -47,6 +48,8 @@ pub(crate) struct Fixture {
     pub(crate) posts: Posts,
     pub(crate) writes: Writes,
     pub(crate) statuses: Arc<Mutex<HashMap<String, u16>>>,
+    pub(crate) status_sequences: Arc<Mutex<HashMap<String, VecDeque<u16>>>>,
+    pub(crate) response_headers: ResponseHeaders,
     pub(crate) redirects: Arc<Mutex<HashMap<String, String>>>,
     pub(crate) content_types: Arc<Mutex<HashMap<String, String>>>,
     pub(crate) cache_controls: Arc<Mutex<HashMap<String, String>>>,
@@ -86,6 +89,9 @@ impl Fixture {
         let posts = Arc::new(Mutex::new(Vec::new()));
         let writes = Arc::new(Mutex::new(Vec::new()));
         let statuses = Arc::new(Mutex::new(HashMap::<String, u16>::new()));
+        let status_sequences = Arc::new(Mutex::new(HashMap::<String, VecDeque<u16>>::new()));
+        let response_headers =
+            Arc::new(Mutex::new(HashMap::<String, Vec<(String, String)>>::new()));
         let redirects = Arc::new(Mutex::new(HashMap::<String, String>::new()));
         let content_types = Arc::new(Mutex::new(HashMap::<String, String>::new()));
         let cache_controls = Arc::new(Mutex::new(HashMap::<String, String>::new()));
@@ -96,6 +102,8 @@ impl Fixture {
         let server_posts = posts.clone();
         let server_writes = writes.clone();
         let server_statuses = statuses.clone();
+        let server_status_sequences = status_sequences.clone();
+        let server_response_headers = response_headers.clone();
         let server_redirects = redirects.clone();
         let server_types = content_types.clone();
         let server_cache = cache_controls.clone();
@@ -170,7 +178,14 @@ impl Fixture {
                 let body = routes
                     .get(path)
                     .or_else(|| routes.get(&path.replace("%2f", "%2F")));
-                let status = if let Some(status) = server_statuses.lock().unwrap().get(path) {
+                let sequenced_status = server_status_sequences
+                    .lock()
+                    .unwrap()
+                    .get_mut(path)
+                    .and_then(VecDeque::pop_front);
+                let status = if let Some(status) = sequenced_status {
+                    format!("{status} Fixture")
+                } else if let Some(status) = server_statuses.lock().unwrap().get(path) {
                     format!("{status} Fixture")
                 } else if body.is_some() {
                     "200 OK".into()
@@ -190,9 +205,20 @@ impl Fixture {
                     .get(path)
                     .cloned()
                     .unwrap_or_else(|| "max-age=3600".into());
+                let extra_headers = server_response_headers
+                    .lock()
+                    .unwrap()
+                    .get(path)
+                    .map(|headers| {
+                        headers
+                            .iter()
+                            .map(|(name, value)| format!("{name}: {value}\r\n"))
+                            .collect::<String>()
+                    })
+                    .unwrap_or_default();
                 let _ = write!(
                     socket,
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{content_type}Cache-Control: {cache_control}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{content_type}Cache-Control: {cache_control}\r\n{extra_headers}Connection: close\r\n\r\n",
                     body.len()
                 );
                 let _ = socket.write_all(body);
@@ -207,6 +233,8 @@ impl Fixture {
             posts,
             writes,
             statuses,
+            status_sequences,
+            response_headers,
             redirects,
             content_types,
             cache_controls,

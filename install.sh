@@ -8,23 +8,13 @@ fail() {
 
 [ -n "${HOME:-}" ] || fail 'HOME is not set'
 
-case "$(uname -s)" in
-  Linux) os=unknown-linux-gnu ;;
-  Darwin) os=apple-darwin ;;
-  *) fail 'Only Linux (glibc) and macOS are supported' ;;
+case "$(uname -s -m)" in
+  'Linux x86_64' | 'Linux amd64') asset=tnpm-x86_64-unknown-linux-gnu ;;
+  'Linux aarch64' | 'Linux arm64') asset=tnpm-aarch64-unknown-linux-gnu ;;
+  'Darwin arm64' | 'Darwin aarch64') asset=tnpm-aarch64-apple-darwin ;;
+  'Darwin x86_64' | 'Darwin amd64') fail 'Intel macOS is not supported; Apple Silicon is required' ;;
+  *) fail 'Only Linux (glibc) and macOS (Apple Silicon) are supported' ;;
 esac
-
-case "$(uname -m)" in
-  x86_64 | amd64) arch=x86_64 ;;
-  arm64 | aarch64) arch=aarch64 ;;
-  *) fail 'No official binary for this CPU architecture' ;;
-esac
-
-if [ "$os" = apple-darwin ] && [ "$arch" = aarch64 ]; then
-  asset=tnpm-aarch64-apple-darwin
-else
-  asset="tnpm-$arch-$os"
-fi
 
 install_dir=${TNPM_INSTALL_DIR:-"$HOME/.local/bin"}
 case "$install_dir" in
