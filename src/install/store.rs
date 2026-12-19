@@ -11,7 +11,7 @@ use std::{collections::HashMap, os::unix::fs::MetadataExt, sync::Mutex};
 use std::{
     collections::HashSet,
     fs,
-    io::{Cursor, Read, Write},
+    io::{Cursor, Read},
     path::{Component, Path, PathBuf},
 };
 
@@ -559,7 +559,7 @@ pub(super) fn publish_package_cache(
         cache.parent().context("package cache path has no parent")?,
         fs::Permissions::from_mode(0o700),
     )?;
-    private_cache_write(
+    crate::fs::write_private(
         &temporary.join(".complete"),
         integrity.unwrap_or("").as_bytes(),
     )?;
@@ -577,17 +577,22 @@ pub(super) fn publish_package_cache(
     }
 }
 
+fn tarball_url(resolved: &str) -> Result<reqwest::Url> {
+    let url = reqwest::Url::parse(resolved)?;
+    ensure!(
+        matches!(url.scheme(), "http" | "https")
+            && url.username().is_empty()
+            && url.password().is_none(),
+        "only HTTP(S) tarballs without URL credentials are supported"
+    );
+    Ok(url)
+}
+
 pub(super) async fn tarball(ctx: &Context<'_>, entry: &Value) -> Result<Vec<u8>> {
     let resolved = entry
         .str("resolved")
         .context("lockfile package has no resolved tarball URL")?;
-    let url = reqwest::Url::parse(resolved)?;
-    if !matches!(url.scheme(), "http" | "https")
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        bail!("only HTTP(S) tarballs without URL credentials are supported");
-    }
+    let url = tarball_url(resolved)?;
     let integrity = entry.str("integrity");
     if let Some(bytes) = ctx.source_tarballs.borrow().get(resolved) {
         verify(bytes, integrity)?;
@@ -656,13 +661,7 @@ pub(super) async fn prefetch_package(
     let resolved = entry
         .str("resolved")
         .context("lockfile package has no resolved tarball URL")?;
-    let url = reqwest::Url::parse(resolved)?;
-    ensure!(
-        matches!(url.scheme(), "http" | "https")
-            && url.username().is_empty()
-            && url.password().is_none(),
-        "only HTTP(S) tarballs without URL credentials are supported"
-    );
+    let url = tarball_url(resolved)?;
     let mut response = tarball_response(ctx, &url).await?;
     let (sender, receiver) = tokio::sync::mpsc::channel(8);
     let parent = cache
@@ -775,7 +774,7 @@ pub(super) fn remember_source_tarball(
 ) -> Result<()> {
     verify(bytes, entry.str("integrity"))?;
     if let Some(cache) = source_tarball_cache(ctx, entry)
-        && let Err(error) = private_cache_write(&cache, bytes)
+        && let Err(error) = crate::fs::write_private(&cache, bytes)
     {
         crate::util::style::progress::message(format_args!(
             "tnpm: could not cache source tarball: {error}"
@@ -789,39 +788,19 @@ pub(super) fn remember_source_tarball(
     Ok(())
 }
 
-fn private_cache_write(path: &Path, bytes: &[u8]) -> Result<()> {
-    let parent = path.parent().context("cache path has no parent")?;
-    fs::create_dir_all(parent)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
-    }
-    let temp = parent.join(format!(".{}-{}", std::process::id(), unique()));
-    let result = (|| -> Result<()> {
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        options.open(&temp)?.write_all(bytes)?;
-        fs::rename(&temp, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
 pub(super) fn safe_relative(path: &Path) -> bool {
     !path.as_os_str().is_empty()
         && path
             .components()
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
         && !path.to_string_lossy().contains('\\')
+}
+
+pub(super) fn valid_bin(name: &str, target: &str) -> bool {
+    !name.is_empty()
+        && !name.contains(['/', '\\'])
+        && !matches!(name, "." | "..")
+        && safe_relative(Path::new(target))
 }
 
 pub(super) fn unpack(bytes: &[u8], dest: &Path) -> Result<()> {

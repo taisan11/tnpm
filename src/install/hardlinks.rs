@@ -26,11 +26,7 @@ fn checksum(path: &Path) -> Result<[u8; 32]> {
 }
 
 fn object_path(store: &Path, digest: &[u8; 32], executable: bool) -> PathBuf {
-    let mut name = String::with_capacity(66);
-    for byte in digest {
-        use std::fmt::Write;
-        write!(&mut name, "{byte:02x}").expect("hex string");
-    }
+    let mut name = const_hex::encode(digest);
     if executable {
         name.push_str("-x");
     }

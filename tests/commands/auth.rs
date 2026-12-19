@@ -210,6 +210,19 @@ fn web_login_prints_browser_url_and_polls_without_existing_token() {
             .iter()
             .all(|(_, auth)| auth.is_none())
     );
+    assert!(
+        f.writes
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(method, path, _, head)| {
+                method == "POST"
+                    && path == "/-/v1/login"
+                    && head
+                        .lines()
+                        .any(|line| line.eq_ignore_ascii_case("npm-auth-type: web"))
+            })
+    );
 }
 
 #[test]

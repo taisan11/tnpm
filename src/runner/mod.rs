@@ -59,10 +59,7 @@ pub fn internal() -> Option<Result<()>> {
                 .into_string()
                 .map_err(|_| anyhow::anyhow!("invalid remote URL"))?;
             let config = remote::Settings::load()?;
-            let value = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?
-                .block_on(remote::fetch(&config, &url))?;
+            let value = runtime()?.block_on(remote::fetch(&config, &url))?;
             io::stdout().write_all(value.pretty().as_bytes())?;
             Ok(())
         })());
@@ -79,15 +76,12 @@ pub fn internal() -> Option<Result<()>> {
                 .map(|v| v.to_string_lossy().into_owned())
                 .collect::<Vec<_>>();
             let settings = remote::Settings::load()?;
-            let path = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?
-                .block_on(remote::package(
-                    &settings,
-                    &specifier,
-                    Path::new(&parent),
-                    &conditions,
-                ))?;
+            let path = runtime()?.block_on(remote::package(
+                &settings,
+                &specifier,
+                Path::new(&parent),
+                &conditions,
+            ))?;
             io::stdout().write_all(
                 path.to_str()
                     .context("resolved path is not UTF-8")?
@@ -97,6 +91,12 @@ pub fn internal() -> Option<Result<()>> {
         })());
     }
     None
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime> {
+    Ok(tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?)
 }
 
 pub fn run(

@@ -5,7 +5,6 @@ use reqwest::Url;
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
-    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -147,16 +146,7 @@ fn cached(path: &Path, requested: &Url) -> Option<Value> {
 }
 
 fn save_cache(path: &Path, value: &Value) -> Result<()> {
-    let parent = path.parent().context("module cache has no parent")?;
-    fs::create_dir_all(parent)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
-    }
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    temporary.write_all(value.pretty().as_bytes())?;
-    temporary.persist(path)?;
+    crate::fs::write_private(path, value.pretty().as_bytes())?;
     Ok(())
 }
 

@@ -1,6 +1,9 @@
 //! Joint physical placement of peer sets with version/placement backtracking.
 //! Network requests are yielded to the async driver, keeping independent fetches parallel.
-use super::{CONCURRENCY, Context, Dependency, Lockfile, Value, descriptor, flag, lockfile, spec};
+use super::{
+    CONCURRENCY, Context, Dependency, Lockfile, Value, descriptor, flag, lockfile,
+    refresh_requested, spec,
+};
 use anyhow::{Result, bail};
 use futures_util::{StreamExt, stream};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -381,12 +384,7 @@ impl Search<'_> {
                 .and_then(|v| v.as_ref().ok())
                 .cloned()
                 .unwrap_or_default();
-            let refresh = self.update
-                && (self.targets.is_empty()
-                    || self
-                        .targets
-                        .iter()
-                        .any(|s| spec::package_spec(s).is_ok_and(|(n, _)| n == edge.dep.name)));
+            let refresh = self.update && refresh_requested(self.targets, &edge.dep.name);
             if !refresh
                 && self.manifest.get("overrides").is_none()
                 && let Some(old) = self.old

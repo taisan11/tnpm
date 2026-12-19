@@ -9,7 +9,7 @@ use std::{
     rc::Rc,
 };
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Package {
     name: String,
     version: String,
@@ -151,10 +151,7 @@ fn build(
         name: data.str("name").unwrap_or(name).into(),
         version: data.str("version").unwrap_or("").into(),
         installed: Some(installed.clone()),
-        children: Vec::new(),
-        missing: false,
-        invalid: false,
-        extraneous: false,
+        ..Default::default()
     };
     if stack.contains(canonical) {
         return Ok(package);
@@ -206,11 +203,8 @@ fn build(
             package.children.push(Package {
                 name,
                 version: spec,
-                installed: None,
-                children: Vec::new(),
                 missing: true,
-                invalid: false,
-                extraneous: false,
+                ..Default::default()
             });
         }
     }

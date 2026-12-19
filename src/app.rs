@@ -19,10 +19,7 @@ pub fn run() -> Result<()> {
         return commands::alias::run(&options);
     }
     if options.command == "upgrade" {
-        return tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(commands::upgrade::run(&options));
+        return runtime()?.block_on(commands::upgrade::run(&options));
     }
     let cwd = std::env::current_dir().context("could not determine current directory")?;
     let start = options.prefix.as_deref().unwrap_or(&cwd);
@@ -100,19 +97,16 @@ pub fn run() -> Result<()> {
             !options.workspaces && options.workspace.is_empty(),
             "authentication and publication commands do not support workspace selection; use --prefix PATH"
         );
-        return tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(async {
-                if matches!(
-                    options.command.as_str(),
-                    "login" | "adduser" | "logout" | "whoami"
-                ) {
-                    commands::auth::run(&options, &config).await
-                } else {
-                    commands::publish::run(&root, &options, &config).await
-                }
-            });
+        return runtime()?.block_on(async {
+            if matches!(
+                options.command.as_str(),
+                "login" | "adduser" | "logout" | "whoami"
+            ) {
+                commands::auth::run(&options, &config).await
+            } else {
+                commands::publish::run(&root, &options, &config).await
+            }
+        });
     }
     match options.command.as_str() {
         "ls" => commands::packages::list(&root, &options),
@@ -124,9 +118,7 @@ pub fn run() -> Result<()> {
         "init" => commands::init::run(&root, &options),
         "view" | "install" | "uninstall" | "ci" | "exec" | "create" | "outdated" | "update"
         | "prune" | "rebuild" | "audit" => {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?;
+            let runtime = runtime()?;
             profile.mark("runtime_setup_ms");
             let result = runtime.block_on(async {
                 if options.command == "view" {
@@ -142,6 +134,12 @@ pub fn run() -> Result<()> {
         }
         _ => bail!("unsupported command: {}", options.command),
     }
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime> {
+    Ok(tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?)
 }
 
 fn arguments() -> Result<Vec<String>> {

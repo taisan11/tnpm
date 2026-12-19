@@ -5,9 +5,13 @@ use crate::{
 use anyhow::{Context, Result};
 use std::{path::Path, time::SystemTime};
 
+fn normalize(path: &str) -> String {
+    path.replace('[', ".").replace(']', "")
+}
+
 fn field(value: &Value, path: &str) -> Option<Value> {
     // npm fields may use dot paths, array indexes, or projection (maintainers.email).
-    let normalized = path.replace('[', ".").replace(']', "");
+    let normalized = normalize(path);
     fn walk(value: &Value, parts: &[&str]) -> Option<Value> {
         let Some((part, rest)) = parts.split_first() else {
             return Some(value.clone());
@@ -74,15 +78,7 @@ pub async fn run(root: &Path, options: &Options, config: &Config) -> Result<()> 
     // Normalize exactly like field(), including bracket indexes and ']'.
     let roots: Vec<_> = fields
         .iter()
-        .map(|field| {
-            field
-                .replace('[', ".")
-                .replace(']', "")
-                .split('.')
-                .next()
-                .unwrap_or("")
-                .to_owned()
-        })
+        .map(|field| normalize(field).split('.').next().unwrap_or("").to_owned())
         .collect();
     profile.mark("prepare_ms");
     let package = registry::fetch_using(

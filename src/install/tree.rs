@@ -16,9 +16,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use store::{
-    cache_extracted_package, cached_package, package_cache_path, safe_relative, tarball, unpack,
-};
+use store::{cache_extracted_package, cached_package, package_cache_path, tarball, unpack};
 
 fn build_state(root: &Path) -> BTreeMap<String, Value> {
     let read = || {
@@ -369,12 +367,7 @@ fn link_bins(
         fs::create_dir_all(&dir)?;
         let package_root = fs::canonicalize(&package)?;
         for (name, target) in bins {
-            if name.is_empty()
-                || name.contains(['/', '\\'])
-                || name == "."
-                || name == ".."
-                || !safe_relative(Path::new(&target))
-            {
+            if !store::valid_bin(&name, &target) {
                 bail!("unsafe bin entry: {name} -> {target}");
             }
             let source = package.join(&target);

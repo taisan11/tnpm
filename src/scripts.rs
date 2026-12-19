@@ -297,16 +297,19 @@ pub fn lifecycle_with_bin(
     extra: Option<&Path>,
     engine: Engine,
 ) -> Result<()> {
+    lifecycle(root, manifest, event, extra, OutputMode::Inherit, engine)
+}
+
+fn lifecycle(
+    root: &Path,
+    manifest: &Value,
+    event: &str,
+    extra: Option<&Path>,
+    mode: OutputMode,
+    engine: Engine,
+) -> Result<()> {
     if let Some(text) = manifest.get("scripts").and_then(|s| s.str(event)) {
-        command_output(
-            root,
-            manifest,
-            event,
-            (text, &[]),
-            extra,
-            engine,
-            OutputMode::Inherit,
-        )?;
+        command_output(root, manifest, event, (text, &[]), extra, engine, mode)?;
     }
     Ok(())
 }
@@ -351,10 +354,7 @@ pub fn lifecycle_with_mode(
     mode: OutputMode,
     engine: Engine,
 ) -> Result<()> {
-    if let Some(text) = manifest.get("scripts").and_then(|s| s.str(event)) {
-        command_output(root, manifest, event, (text, &[]), None, engine, mode)?;
-    }
-    Ok(())
+    lifecycle(root, manifest, event, None, mode, engine)
 }
 
 pub fn bins(manifest: &Value) -> Vec<(String, String)> {

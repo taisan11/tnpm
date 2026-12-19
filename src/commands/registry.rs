@@ -45,16 +45,18 @@ pub(super) async fn request(
     } else {
         None
     };
-    request_with_auth(config, options, method, url, body, auth).await
+    send(config, options, method, url, body, auth, &[]).await
 }
 
-pub(super) async fn request_with_auth(
+/// Low-level sender with explicit auth and extra headers; `request` resolves configured auth.
+pub(super) async fn send(
     config: &Config,
     options: &Options,
     method: Method,
     url: &Url,
     body: Option<&Value>,
     auth: Option<reqwest::header::HeaderValue>,
+    headers: &[(&str, &str)],
 ) -> Result<Response> {
     ensure!(
         !options.offline && !config.enabled("offline"),
@@ -67,6 +69,9 @@ pub(super) async fn request_with_auth(
         .header("user-agent", concat!("tnpm/", env!("CARGO_PKG_VERSION")));
     if let Some(auth) = auth {
         request = request.header("authorization", auth);
+    }
+    for (name, value) in headers {
+        request = request.header(*name, *value);
     }
     if let Some(otp) = options.otp.as_deref().or_else(|| config.get("otp")) {
         let mut value =

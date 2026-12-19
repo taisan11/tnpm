@@ -7,11 +7,10 @@ use super::http_cache::Policy;
 use crate::{json::Value, semver::Version};
 use rustc_hash::FxHashMap;
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
+    fs::{self, File},
+    io::{self, Read},
     ops::Range,
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
 };
 use xxhash_rust::xxh3::Xxh3Default;
 
@@ -21,7 +20,6 @@ const HEADER: usize = 88;
 const MAX_SIZE: usize = 128 * 1024 * 1024;
 const MAX_NODES: usize = 2_000_000;
 const MAX_DEPTH: usize = 128;
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 pub struct Cache {
     directory: PathBuf,
@@ -132,46 +130,7 @@ impl Cache {
     }
 
     fn write(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
-        let destination = self.path(key);
-        let directory = destination.parent().ok_or_else(invalid)?;
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(directory)?;
-        // A stale temporary file from a crashed process can share the reused
-        // PID and counter; advance until an unused name is found.
-        let (temporary, mut file) = loop {
-            let candidate = directory.join(format!(
-                ".{}-{}.tmp",
-                std::process::id(),
-                NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
-            ));
-            let mut options = OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            match options.open(&candidate) {
-                Ok(file) => break (candidate, file),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(error),
-            }
-        };
-        let result = (|| {
-            file.write_all(bytes)?;
-            drop(file);
-            fs::rename(&temporary, &destination)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        result
+        crate::fs::write_private(&self.path(key), bytes)
     }
 }
 
@@ -709,7 +668,10 @@ impl<'a> Node<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, UNIX_EPOCH};
+    use std::{
+        fs::OpenOptions,
+        time::{Duration, UNIX_EPOCH},
+    };
     const KEY: &str = "https://registry.npmjs.org/@scope%2Fpkg";
 
     fn encoded(value: &Value) -> Vec<u8> {

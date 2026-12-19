@@ -85,6 +85,13 @@ fn matches(entry: &Value, name: &str, range: &str) -> bool {
     spec::satisfies(name, range, entry) == Some(true)
 }
 
+fn refresh_requested(arguments: &[String], name: &str) -> bool {
+    arguments.is_empty()
+        || arguments
+            .iter()
+            .any(|s| spec::package_spec(s).is_ok_and(|(n, _)| n == name))
+}
+
 /// Declared non-peer spec for `name`, matching `lockfile::dependencies` precedence
 /// (later dependency fields win) without allocating a dependency list.
 fn declared_spec<'a>(data: &'a Value, name: &str, root: bool) -> Option<&'a str> {
@@ -237,13 +244,7 @@ pub(super) async fn resolve(
                 continue;
             }
             let key = (dep.name.clone(), dep.spec.clone());
-            let refresh = update
-                && (ctx.options.arguments.is_empty()
-                    || ctx
-                        .options
-                        .arguments
-                        .iter()
-                        .any(|s| spec::package_spec(s).is_ok_and(|(n, _)| n == dep.name)));
+            let refresh = update && refresh_requested(&ctx.options.arguments, &dep.name);
             let locked = (!refresh && manifest.get("overrides").is_none())
                 .then(|| {
                     old.and_then(|l| l.resolve(from, &dep.name).map(|p| l.packages[&p].clone()))

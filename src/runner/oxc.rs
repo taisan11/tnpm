@@ -16,24 +16,35 @@ pub fn transform(path: &Path, commonjs: bool) -> Result<String> {
     transform_source(path, source, commonjs)
 }
 
+fn check_diagnostics<T>(
+    diagnostics: impl IntoIterator<Item = T>,
+    source: &str,
+    path: &Path,
+    action: &str,
+    render: impl Fn(T, String) -> String,
+) -> Result<()> {
+    let diagnostics = diagnostics
+        .into_iter()
+        .map(|diagnostic| render(diagnostic, source.to_owned()))
+        .collect::<Vec<_>>();
+    if diagnostics.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "failed to {action} {}:\n{}",
+        path.display(),
+        diagnostics.join("\n")
+    )
+}
+
 pub(super) fn transform_source(path: &Path, source: String, commonjs: bool) -> Result<String> {
     let source_type = SourceType::from_path(path)
         .map_err(|err| anyhow!("unsupported source file {}: {err}", path.display()))?;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &source, source_type).parse();
-    if !parsed.diagnostics.is_empty() {
-        let diagnostics = parsed
-            .diagnostics
-            .into_iter()
-            .map(|diagnostic| {
-                diagnostic
-                    .render_with_source_code(source.clone())
-                    .to_string()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        bail!("failed to parse {}:\n{diagnostics}", path.display());
-    }
+    check_diagnostics(parsed.diagnostics, &source, path, "parse", |d, s| {
+        d.render_with_source_code(s).to_string()
+    })?;
 
     let mut program = parsed.program;
     let semantic = SemanticBuilder::new()
@@ -41,19 +52,9 @@ pub(super) fn transform_source(path: &Path, source: String, commonjs: bool) -> R
         .with_excess_capacity(2.0)
         .with_enum_eval(true)
         .build(&program);
-    if !semantic.diagnostics.is_empty() {
-        let diagnostics = semantic
-            .diagnostics
-            .into_iter()
-            .map(|diagnostic| {
-                diagnostic
-                    .render_with_source_code(source.clone())
-                    .to_string()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        bail!("failed to analyze {}:\n{diagnostics}", path.display());
-    }
+    check_diagnostics(semantic.diagnostics, &source, path, "analyze", |d, s| {
+        d.render_with_source_code(s).to_string()
+    })?;
 
     let mut options = TransformOptions::default();
     if commonjs {
@@ -61,19 +62,13 @@ pub(super) fn transform_source(path: &Path, source: String, commonjs: bool) -> R
     }
     let transformed = Transformer::new(&allocator, path, &options)
         .build_with_scoping(semantic.semantic.into_scoping(), &mut program);
-    if !transformed.diagnostics.is_empty() {
-        let diagnostics = transformed
-            .diagnostics
-            .into_iter()
-            .map(|diagnostic| {
-                diagnostic
-                    .render_with_source_code(source.clone())
-                    .to_string()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        bail!("failed to transform {}:\n{diagnostics}", path.display());
-    }
+    check_diagnostics(
+        transformed.diagnostics,
+        &source,
+        path,
+        "transform",
+        |d, s| d.render_with_source_code(s).to_string(),
+    )?;
 
     let code = Codegen::new().build(&program).code;
     if commonjs {

@@ -162,7 +162,7 @@ pub fn intersects(left: &str, right: &str) -> Option<bool> {
             if text.is_empty() {
                 continue;
             }
-            let Some((base, count)) = partial_base(text) else {
+            let Some((base, count)) = partial(text) else {
                 continue;
             };
             candidates.push(base.clone());
@@ -334,10 +334,6 @@ fn partial(value: &str) -> Option<(SemverVersion, usize)> {
         SemverVersion::new(numbers[0], numbers[1], numbers[2]),
         count,
     ))
-}
-
-fn partial_base(value: &str) -> Option<(SemverVersion, usize)> {
-    partial(value)
 }
 
 /// Render only the components present in a partial range (`~1.2`, not `~1.2.0`).

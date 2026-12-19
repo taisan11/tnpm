@@ -538,17 +538,8 @@ fn git_archive(spec: &str, offline: bool, no_cache: bool) -> Result<(Vec<u8>, St
         !fs::symlink_metadata(&cache)?.file_type().is_symlink(),
         "Git cache must not be a symlink"
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&cache, fs::Permissions::from_mode(0o700))?;
-    }
     let key = const_hex::encode(sha2::Sha256::digest(format!("{url}#{commit}").as_bytes()));
-    let path = cache.join(format!("{key}.tar"));
-    let mut temporary = tempfile::NamedTempFile::new_in(&cache)?;
-    use std::io::Write;
-    temporary.write_all(&bytes)?;
-    temporary.persist(&path).map_err(|e| e.error)?;
+    crate::fs::write_private(&cache.join(format!("{key}.tar")), &bytes)?;
     Ok((bytes, format!("git+{url}#{commit}")))
 }
 

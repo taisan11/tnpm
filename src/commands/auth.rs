@@ -173,8 +173,16 @@ async fn legacy_login(config: &Config, options: &Options, base: &Url) -> Result<
         ))?;
         auth.set_sensitive(true);
         let url = registry::endpoint(&url, &["-rev", rev]);
-        registry::request_with_auth(config, options, Method::PUT, &url, Some(&body), Some(auth))
-            .await?
+        registry::send(
+            config,
+            options,
+            Method::PUT,
+            &url,
+            Some(&body),
+            Some(auth),
+            &[],
+        )
+        .await?
     } else {
         response
     };
@@ -208,13 +216,15 @@ fn web_url(data: &Value, key: &str, base: &Url) -> Result<Url> {
 
 async fn web_login(config: &Config, options: &Options, base: &Url) -> Result<Option<String>> {
     let url = registry::endpoint(base, &["-", "v1", "login"]);
-    let response = registry::request(
+    // The public registry only exposes the web login challenge when this header is present.
+    let response = registry::send(
         config,
         options,
         Method::POST,
         &url,
         Some(&Value::object()),
-        false,
+        None,
+        &[("npm-auth-type", "web")],
     )
     .await?;
     if matches!(response.status().as_u16(), 404 | 405 | 500 | 501) {

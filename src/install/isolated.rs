@@ -260,13 +260,7 @@ fn executable_bins(directory: &Path, entry: &Value, manifest: &Value) -> Result<
         manifest
     };
     for (name, target) in scripts::bins(data) {
-        ensure!(
-            !name.is_empty()
-                && !name.contains(['/', '\\'])
-                && !matches!(name.as_str(), "." | "..")
-                && store::safe_relative(Path::new(&target)),
-            "unsafe bin entry"
-        );
+        ensure!(store::valid_bin(&name, &target), "unsafe bin entry");
         super::tree::ensure_safe_parents(directory, &target)?;
         let source = directory.join(target);
         if !source.is_file() {
@@ -296,12 +290,7 @@ pub(super) fn active(root: &Path) -> bool {
 }
 
 pub(super) fn package_path(root: &Path, path: &str) -> PathBuf {
-    let digest = Sha256::digest(path.as_bytes());
-    let mut id = String::with_capacity(32);
-    for byte in digest.iter().take(16) {
-        use std::fmt::Write;
-        write!(&mut id, "{byte:02x}").expect("writing to string");
-    }
+    let id = const_hex::encode(&Sha256::digest(path.as_bytes())[..16]);
     root.join("node_modules/.tnpm")
         .join(id)
         .join("node_modules")
@@ -359,11 +348,7 @@ fn binaries(modules: &Path, dependencies: &[(String, PathBuf)]) -> Result<()> {
             continue;
         };
         for (name, entry) in scripts::bins(&data) {
-            if name.is_empty()
-                || name.contains(['/', '\\'])
-                || matches!(name.as_str(), "." | "..")
-                || !store::safe_relative(Path::new(&entry))
-            {
+            if !store::valid_bin(&name, &entry) {
                 bail!("unsafe bin entry: {name} -> {entry}");
             }
             let source = package.join(&entry);

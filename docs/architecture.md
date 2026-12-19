@@ -72,7 +72,7 @@ src/
     progress.rs            stderr の段階別進捗表示
     view.rs                レジストリ情報の表示整形
   scripts.rs               共通のプロセス実行・フック・bin 探索
-  fs.rs                    JSON の一時ファイル経由の保存と一意な識別子
+  fs.rs                    JSON・private キャッシュの atomic 保存と一意な識別子
   json.rs                  nojson を使う共通 JSON 表現
   profile.rs               任意の性能計測
 build.rs                   ビルド時コミットの埋め込みと Git 変更の監視
