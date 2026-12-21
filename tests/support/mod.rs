@@ -373,6 +373,110 @@ impl Fixture {
         output
     }
 
+    #[cfg(unix)]
+    pub(crate) fn invoke_tty_with_input(
+        &self,
+        args: &[&str],
+        term: &str,
+        prompt_marker: &[u8],
+        input: &[u8],
+    ) -> Output {
+        use std::{
+            os::{
+                fd::{AsRawFd, FromRawFd},
+                unix::process::CommandExt,
+            },
+            process::Stdio,
+        };
+        let (mut master, mut slave) = (-1, -1);
+        let mut size = libc::winsize {
+            ws_row: 24,
+            ws_col: 48,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        // SAFETY: all output pointers are valid and the optional termios/name
+        // pointers are null. Successful descriptors are immediately owned below.
+        let result = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::addr_of_mut!(size),
+            )
+        };
+        assert_eq!(result, 0, "{}", std::io::Error::last_os_error());
+        // SAFETY: these descriptors were returned by openpty and are not shared.
+        let (mut master, slave) = unsafe {
+            libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
+            libc::fcntl(slave, libc::F_SETFD, libc::FD_CLOEXEC);
+            (fs::File::from_raw_fd(master), fs::File::from_raw_fd(slave))
+        };
+        let mut command = self.command();
+        command
+            .args(args)
+            .env("TERM", term)
+            .stdin(Stdio::from(slave.try_clone().unwrap()))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::from(slave.try_clone().unwrap()));
+        // SAFETY: the closure only calls async-signal-safe libc functions and
+        // makes the pseudo-terminal the child's controlling terminal.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::ioctl(0, libc::TIOCSCTTY.into(), 0) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let child = command.spawn().unwrap();
+        let mut captured = Vec::new();
+        let mut buffer = [0u8; 1024];
+        while !captured
+            .windows(prompt_marker.len())
+            .any(|window| window == prompt_marker)
+        {
+            match master.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(length) => captured.extend_from_slice(&buffer[..length]),
+                Err(error) if error.raw_os_error() == Some(libc::EIO) => break,
+                Err(error) => panic!("could not read pseudo-terminal: {error}"),
+            }
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            // SAFETY: termios is initialized by tcgetattr before being read.
+            let mut termios = unsafe { std::mem::zeroed::<libc::termios>() };
+            // SAFETY: the slave descriptor is valid and termios points to writable memory.
+            let raw = unsafe { libc::tcgetattr(slave.as_raw_fd(), &mut termios) } == 0;
+            if raw && (termios.c_lflag & libc::ECHO) == 0 {
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        master.write_all(input).unwrap();
+        master.flush().unwrap();
+        drop(slave);
+        loop {
+            match master.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(length) => captured.extend_from_slice(&buffer[..length]),
+                Err(error) if error.raw_os_error() == Some(libc::EIO) => break,
+                Err(error) => panic!("could not read pseudo-terminal: {error}"),
+            }
+        }
+        let mut output = child.wait_with_output().unwrap();
+        output.stderr = captured;
+        output
+    }
+
     pub(crate) fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_tnpm"));
         command
@@ -385,7 +489,8 @@ impl Fixture {
                 "npm_config_globalconfig",
                 self.root.join("absent-global.npmrc"),
             )
-            .env_remove("NODE_ENV");
+            .env_remove("NODE_ENV")
+            .env_remove("TNPM_LIFECYCLE");
         command
             .env_remove("CLICOLOR_FORCE")
             .env_remove("CLICOLOR")

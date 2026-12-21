@@ -314,6 +314,57 @@ fn publish_handles_security_key_otp_challenge_by_prompting_and_retrying_once() {
 }
 
 #[test]
+#[cfg(unix)]
+fn publish_security_key_otp_prompt_masks_input_with_stars_on_terminal() {
+    let f = Fixture::new();
+    auth(&f);
+    f.file("package.json", r#"{"name":"demo","version":"1.2.3"}"#);
+    f.routes
+        .lock()
+        .unwrap()
+        .insert("/demo".into(), b"{}".to_vec());
+    let notice =
+        "Open https://www.npmjs.com/login/example to use your security key for authentication";
+    f.status_sequences
+        .lock()
+        .unwrap()
+        .insert("/demo".into(), [401, 200].into());
+    f.response_headers.lock().unwrap().insert(
+        "/demo".into(),
+        vec![
+            ("WWW-Authenticate".into(), "OTP".into()),
+            ("npm-notice".into(), notice.into()),
+        ],
+    );
+    let otp = "864209";
+    let out = f.invoke_tty_with_input(
+        &["publish"],
+        "xterm-256color",
+        b"Enter one-time password: ",
+        format!("{otp}\n").as_bytes(),
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "+ demo@1.2.3\n");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains(notice), "{stderr}");
+    assert!(stderr.contains("Enter one-time password: "), "{stderr}");
+    assert!(stderr.contains("******"), "{stderr}");
+    assert!(!stderr.contains(otp), "{stderr}");
+    let writes = f.writes.lock().unwrap();
+    assert_eq!(writes.len(), 2);
+    assert!(
+        writes[1]
+            .3
+            .to_ascii_lowercase()
+            .contains(&format!("npm-otp: {otp}"))
+    );
+}
+
+#[test]
 fn publish_security_key_challenge_without_otp_shows_notice_and_fails_noninteractively() {
     let f = Fixture::new();
     auth(&f);

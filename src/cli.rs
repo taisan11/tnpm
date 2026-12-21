@@ -17,7 +17,6 @@ pub struct Options {
     pub no_cache: bool,
     pub all: bool,
     pub depth: Option<usize>,
-    pub prefix: Option<PathBuf>,
     pub registry: Option<String>,
     pub userconfig: Option<String>,
     pub globalconfig: Option<String>,
@@ -96,7 +95,7 @@ const COMMANDS: &[&str] = &[
     "dist-tag",
 ];
 
-const HELP: &str = "tnpm - A fast, small npm-compatible package manager\n\nUsage: tnpm [OPTIONS] <COMMAND|SCRIPT> [ARGS...]\n\nCommands:\n  ls, fund, version, upgrade, view, get, cache\n  install (alias: i, add)\n  uninstall (alias: remove, rm)\n  exec (alias: x)\n  explain (alias: why), rebuild, audit\n  ci, init\n  create\n  alias create, alias delete\n  outdated, update, prune, run\n\nOptions:\n  --json  --no-cache  --prefix <PATH>  --registry <URL>\n  --global, -g  --workspace, -w <NAME|PATH>  --workspaces\n  --engine <node|bun>  --engine-strict  --trust <PACKAGE>\n  --parallel  --topological  --concurrency <N>  --audit-level <LEVEL>\n  --userconfig <PATH>  --globalconfig <PATH>  --latest
+const HELP: &str = "tnpm - A fast, small npm-compatible package manager\n\nUsage: tnpm [OPTIONS] <COMMAND|SCRIPT> [ARGS...]\n\nCommands:\n  ls, fund, version, upgrade, view, get, cache\n  install (alias: i, add)\n  uninstall (alias: remove, rm)\n  exec (alias: x)\n  explain (alias: why), rebuild, audit\n  ci, init\n  create\n  alias create, alias delete\n  outdated, update, prune, run\n\nOptions:\n  --json  --no-cache  --registry <URL>\n  --global, -g  --workspace, -w <NAME|PATH>  --workspaces\n  --engine <node|bun>  --engine-strict  --trust <PACKAGE>\n  --parallel  --topological  --concurrency <N>  --audit-level <LEVEL>\n  --userconfig <PATH>  --globalconfig <PATH>  --latest
   --node-linker <hoisted|isolated>  --store-dir <PATH>\n  --package-import-method <auto|hardlink|copy|clone-or-copy>\n  --all, -a  --depth <N>  --preid <ID>  --no-git-tag-version\n  --allow-same-version  --ignore-scripts  --legacy-peer-deps\n  --no-legacy-peer-deps  --strict-peer-deps  --force, -f\n  --offline  --save-dev, -D  --save-optional, -O\n  --save-exact, -E  --no-save  --save, -S\n  --package-lock-only  --omit <TYPES>  --production  --if-present\n  --yes, -y  --call, -c <COMMAND>  --package, -p <PACKAGE>  --plain\n  -h, --help  -V, --version\n";
 
 const PUBLISH_HELP: &str = "\nAuthentication and publication:\n  login, adduser, logout, whoami\n  pack [DIRECTORY], publish [DIRECTORY]\n  dist-tag <ls [PACKAGE]|add PACKAGE@VERSION [TAG]|rm PACKAGE TAG>\n  --auth-type <web|legacy>  --scope <SCOPE>  --otp <CODE>\n  --tag <TAG>  --access <public|restricted>  --dry-run\n  --pack-destination <PATH>\n";
@@ -119,8 +118,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                 .map_or((arg.as_str(), None), |(n, v)| (n, Some(v)));
             let takes_value = matches!(
                 name,
-                "--prefix"
-                    | "--registry"
+                "--registry"
                     | "--userconfig"
                     | "--globalconfig"
                     | "--node-linker"
@@ -172,7 +170,6 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                 }
                 "--json" => options.json = true,
                 "--no-cache" => options.no_cache = true,
-                "--prefix" => options.prefix = value.map(PathBuf::from),
                 "--registry" => options.registry = value,
                 "--userconfig" => options.userconfig = value,
                 "--globalconfig" => options.globalconfig = value,
@@ -394,19 +391,18 @@ mod tests {
         let o = options(&["run", "test", "--json", "--version", "--help"]);
         assert!(!o.json);
         assert_eq!(o.passthrough, ["--json", "--version", "--help"]);
-        let o = options(&[
-            "--prefix",
-            "run",
-            "x",
-            "--package",
-            "foo",
-            "--",
-            "foo",
-            "--help",
-        ]);
+        let o = options(&["x", "--package", "foo", "--", "foo", "--help"]);
         assert_eq!(o.command, "exec");
         assert_eq!(o.exec_packages, ["foo"]);
         assert_eq!(o.passthrough, ["foo", "--help"]);
+        assert!(
+            parse(
+                ["install", "--prefix", "project"]
+                    .into_iter()
+                    .map(str::to_owned)
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -501,10 +497,8 @@ mod tests {
         {
             let command = "create";
             let o = options(&[
-                "--prefix",
-                "project",
-                command,
                 "--no-cache",
+                command,
                 "vite@latest",
                 "my-app",
                 "--template",
@@ -514,7 +508,6 @@ mod tests {
                 "--version",
             ]);
             assert_eq!(o.command, "create");
-            assert_eq!(o.prefix, Some(PathBuf::from("project")));
             assert!(o.no_cache);
             assert!(!o.json);
             assert_eq!(o.arguments, ["vite@latest"]);

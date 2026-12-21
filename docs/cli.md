@@ -2,7 +2,7 @@
 
 追加のインストールオプション:
 
-- `-g` / `--global`: ユーザー領域へのグローバル install / uninstall / update / outdated / ls。`--prefix` はグローバル prefix になります。
+- `-g` / `--global`: ユーザー領域へのグローバル install / uninstall / update / outdated / ls。
 - `-w NAME_OR_PATH` / `--workspace NAME_OR_PATH`: workspace の選択（複数回可）。`--workspaces`: すべてを選択。`run` のスクリプト名より前に指定します。
 - `--engine <node|bun>`: [JavaScript の実行エンジン](runner.md#エンジンの選択)を切り替えます。
 - `--engine-strict`: 対象の engines の不一致をエラーにします（`--force` で警告）。
@@ -19,15 +19,15 @@ tnpm [OPTIONS] <COMMAND|SCRIPT> [ARGS...]
 
 ## 引数の解釈
 
-- 値を取るオプションは `--prefix path` と `--prefix=path` の両形式を使えます。`-p` / `-c` も別引数または `-p=value` / `-c=value` で指定できます。
+- 値を取るオプションは `--registry url` と `--registry=url` の両形式を使えます。`-p` / `-c` も別引数または `-p=value` / `-c=value` で指定できます。
 - `run`、`exec` / `x`、`create` の最初の対象、および省略形のスクリプト名より後は、オプションを含めて子プロセスに転送します。直後の `--` は取り除きます。tnpm 自体のオプションは対象より前に置いてください。
 - 明示的な `--` 以降は tnpm のオプションとして解釈しません。`run -- test --watch` のように対象を `--` の後に置くこともできます。それ以外のコマンドでは転送引数が使用できない場合があります。
 - `ls` / `prune` の `--all`、`ls` の `--depth`、`version` 固有、`update --latest`、`outdated --plain` は対応コマンドの**後**に指定します。その他の共通オプションは対象の前に置けます。
 - パーサーが受理することとコマンドに効果があることは異なります。下表の「対象」は実際にその設定を利用する機能です。未知のオプションはエラーです。
 
 ```sh
-tnpm --prefix ./app run --ignore-scripts build -- --watch
-tnpm --prefix ./app build --watch   # 同じく --watch はスクリプトに渡す
+tnpm run --ignore-scripts build -- --watch
+tnpm build --watch   # 同じく --watch はスクリプトに渡す
 tnpm exec --package=typescript -- tsc --version
 tnpm create vite my-app --template react
 tnpm ls --depth=1 --json
@@ -70,7 +70,6 @@ tnpm ls --depth=1 --json
 | `-h`, `--help` | ヘルプを表示して終了。スクリプト等の対象より後では子プロセスに渡す。 |
 | `-V`, `--version` | tnpm 自体のバージョンを表示して終了。`version` コマンドとは別。 |
 | `--json` | 対応コマンドの結果を JSON で出力。`run` は一覧表示に適用し、`exec` / `create` は子プロセスの出力形式を変更しない。 |
-| `--prefix PATH` | プロジェクトディレクトリを指定。`init PATH` の相対 PATH は prefix を基準にする。`cache` と `upgrade` はプロジェクト非依存。 |
 | `--registry URL` | レジストリを使用するコマンドの URL を指定。スコープ設定・認証の詳細は [npmrc](npmrc.md)。 |
 | `--userconfig PATH` | 読み込む user npmrc を指定。 |
 | `--globalconfig PATH` | 読み込む global npmrc を指定。 |

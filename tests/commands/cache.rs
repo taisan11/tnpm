@@ -34,13 +34,13 @@ fn cache_reports_usage_and_removes_all_tnpm_caches_without_touching_other_data()
     ] {
         f.file(path, content);
     }
-    // Cache maintenance must not depend on project JSON, npmrc, or --prefix.
+    // Cache maintenance must not depend on project JSON or npmrc.
     f.file("package.json", "[");
     f.file(
         ".npmrc",
         "registry=${TNPM_CACHE_TEST_MISSING_CONFIG_VARIABLE}\n",
     );
-    let output = f.ok(&["cache", "--json", "--prefix", "does-not-exist"]);
+    let output = f.ok(&["cache", "--json"]);
     assert_eq!(json_number(&output, "bytes"), 22);
     assert_eq!(json_number(&output, "files"), 6);
     assert_eq!(json_number(&output, "symlinks"), 0);

@@ -13,7 +13,7 @@ cargo test --all-targets
 
 ソースの責務と変更箇所の目安は [プロジェクト構成](architecture.md) を参照してください。
 
-`build.rs` がビルド時の短縮 Git HEAD を `TNPM_BUILD_COMMIT` として埋め込みます。コミットが存在しない場合や Git が使えない場合は `unknown` です。CLI はどのコマンドでも最後に `tnpm vVERSION(COMMIT)` を stderr に出します。[出力仕様](cli-output.md)も参照してください。
+`build.rs` がビルド時の短縮 Git HEAD を `TNPM_BUILD_COMMIT` として埋め込みます。コミットが存在しない場合や Git が使えない場合は `unknown` です。CLI はどのコマンドでも最後に `tnpm vVERSION(COMMIT)` を stderr に出します（lifecycle スクリプトから呼ばれた子 tnpm は除く）。[出力仕様](cli-output.md)も参照してください。
 
 ## リリース
 

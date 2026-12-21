@@ -483,9 +483,8 @@ fn project_files_are_hardlinked_to_global_content_store() {
     f.file("second/package.json", r#"{"dependencies":{"app":"1"}}"#);
     let output = f
         .command()
+        .current_dir(f.root.join("second"))
         .args([
-            "--prefix",
-            "second",
             "install",
             "--node-linker=isolated",
             "--offline",

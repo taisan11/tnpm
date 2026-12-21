@@ -367,7 +367,7 @@ fn global_install_creates_bins_uninstall_preserves_unrelated_files() {
     let f = Fixture::new();
     f.single("tool", r#", "bin":{"my-tool":"bin/cli.sh"}"#);
     f.ok(&["install", "-g", "tool", "--ignore-scripts"]);
-    let prefix = f.root.join("home/.tnpm/global");
+    let prefix = f.root.join("home/.local");
     assert!(prefix.join("lib/node_modules/tool/package.json").is_file());
     let output = Command::new(prefix.join("bin/my-tool"))
         .arg("hello")
@@ -375,7 +375,7 @@ fn global_install_creates_bins_uninstall_preserves_unrelated_files() {
         .unwrap();
     assert!(output.status.success());
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "hello\n");
-    f.file("home/.tnpm/global/bin/unrelated", "keep");
+    f.file("home/.local/bin/unrelated", "keep");
     f.ok(&["ls", "-g"]);
     f.ok(&["uninstall", "-g", "tool", "--ignore-scripts"]);
     assert!(!prefix.join("bin/my-tool").exists());
@@ -387,14 +387,14 @@ fn global_install_creates_bins_uninstall_preserves_unrelated_files() {
 fn global_install_refuses_unowned_binary_collision() {
     let f = Fixture::new();
     f.single("tool", r#", "bin":{"my-tool":"bin/cli.sh"}"#);
-    f.file("home/.tnpm/global/bin/my-tool", "keep");
+    f.file("home/.local/bin/my-tool", "keep");
     failed(
         &f,
         &["install", "-g", "tool", "--ignore-scripts"],
         "unowned global binary",
     );
     assert_eq!(
-        fs::read_to_string(f.root.join("home/.tnpm/global/bin/my-tool")).unwrap(),
+        fs::read_to_string(f.root.join("home/.local/bin/my-tool")).unwrap(),
         "keep"
     );
 }
@@ -405,21 +405,28 @@ fn global_prefix_preserves_packages_and_manifests_it_does_not_own() {
     let f = Fixture::new();
     f.single("tool", "");
     f.file(
-        "home/.tnpm/global/lib/node_modules/unmanaged/package.json",
+        "home/.local/lib/node_modules/unmanaged/package.json",
         r#"{"name":"unmanaged","version":"1.0.0"}"#,
     );
     failed(&f, &["add", "-g", "tool"], "unmanaged global package");
     assert!(
         f.root
-            .join("home/.tnpm/global/lib/node_modules/unmanaged/package.json")
+            .join("home/.local/lib/node_modules/unmanaged/package.json")
             .is_file()
     );
     f.file("custom/lib/package.json", r#"{"name":"unrelated"}"#);
     let prefix = f.root.join("custom");
-    failed(
-        &f,
-        &["add", "-g", "--prefix", prefix.to_str().unwrap(), "tool"],
-        "unrelated global manifest",
+    let output = f
+        .command()
+        .args(["add", "-g", "tool"])
+        .env("npm_config_prefix", &prefix)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("unrelated global manifest"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(
         fs::read_to_string(f.root.join("custom/lib/package.json")).unwrap(),

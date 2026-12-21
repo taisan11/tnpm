@@ -70,17 +70,19 @@ fn main() -> std::process::ExitCode {
     // Flush machine-readable/normal output before the final diagnostic footer.
     use std::io::Write;
     let _ = std::io::stdout().flush();
-    eprintln!(
-        "{}",
-        style::stderr(
-            &format!(
-                "tnpm v{}({})",
-                env!("CARGO_PKG_VERSION"),
-                env!("TNPM_BUILD_COMMIT")
-            ),
-            style::Tone::Muted
-        )
-    );
+    if std::env::var_os(scripts::LIFECYCLE_ENV).is_none() {
+        eprintln!(
+            "{}",
+            style::stderr(
+                &format!(
+                    "tnpm v{}({})",
+                    env!("CARGO_PKG_VERSION"),
+                    env!("TNPM_BUILD_COMMIT")
+                ),
+                style::Tone::Muted
+            )
+        );
+    }
     profile.mark("output_ms");
     profile.timestamp("leaving_unix");
     status

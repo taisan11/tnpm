@@ -19,7 +19,7 @@ Alpine Linux などの musl 環境や Intel Mac（x86_64）向けバイナリは
 irm https://raw.githubusercontent.com/taisan11/tnpm/main/install.ps1 | iex
 ```
 
-既定の配置先は `%LOCALAPPDATA%\Programs\tnpm\tnpm.exe` です。管理者権限なしでユーザーの `PATH` に追加します。現在の PowerShell セッションの `PATH` にも反映し、他の起動済みターミナルでは再起動が必要な場合があります。既存の PATH 項目は保持し、インストール先が登録済みなら二重追加しません。
+既定の配置先は `%LOCALAPPDATA%\Programs\tnpm\tnpm.exe` です。`tnpm install -g` の既定の実行ファイルも同じ `%LOCALAPPDATA%\Programs\tnpm` に配置されます。管理者権限なしでユーザーの `PATH` に追加します。現在の PowerShell セッションの `PATH` にも反映し、他の起動済みターミナルでは再起動が必要な場合があります。既存の PATH 項目は保持し、インストール先が登録済みなら二重追加しません。
 
 スクリプトを確認してから実行する場合:
 
@@ -41,7 +41,7 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/taisan11/tnpm/main/inst
 sh install.sh
 ```
 
-既定の配置先は `$HOME/.local/bin/tnpm` です。インストーラーはシェル設定ファイルを勝手に変更しません。`~/.local/bin` が PATH にない場合は `~/.profile` などに次を追加してください。
+既定の配置先は `$HOME/.local/bin/tnpm` です。`tnpm install -g` の既定の実行ファイルも同じ `$HOME/.local/bin` に配置されます。インストーラーはシェル設定ファイルを勝手に変更しません。`~/.local/bin` が PATH にない場合は `~/.profile` などに次を追加してください。
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"

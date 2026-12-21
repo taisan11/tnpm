@@ -68,7 +68,7 @@ tnpm cache --json                 # バイト単位の容量・ファイル数
 tnpm cache rm                     # tnpm の全キャッシュを削除
 ```
 
-- 共通オプション: `--json`、`--prefix PATH`、`--registry URL`、`--userconfig PATH`、`--globalconfig PATH`、`--help`。通信コマンドには `--no-cache`。
+- 共通オプション: `--json`、`--registry URL`、`--userconfig PATH`、`--globalconfig PATH`、`--help`。通信コマンドには `--no-cache`。
 - 認証系 `login` / `adduser` / `logout` / `whoami`、公開系 `pack` / `publish` / `dist-tag` のオプション・ファイル選択・制限は [認証と公開](publishing.md) を参照してください。
 - 出力: `install`・`update`・`uninstall` は変更されたパッケージを `+`・`~`・`-` で表示します。更新不要なら `No packages were updated.`、`outdated` で対象がなければ `All dependencies are up to date.`。通信・キャッシュ・展開・配置は `[処理済み/確認済み]` の進捗を stderr の同じ1行で更新します（リダイレクト時は追記）。警告や結果表示は上書きしません。成功・失敗・ヘルプを問わず最後に `tnpm vX.X.X(ビルド時コミットハッシュ)` を stderr に出します（JSON の stdout は汚しません）。[出力形式と進捗](cli-output.md)。
 - 通常の `update` は宣言された SemVer 範囲内で更新します。`^1.2.3` なら major を越えませんが、`*` / `>=1` / OR 条件など、宣言自体が複数 major を許す場合は越えることがあります。`--latest` はこの範囲を越えて `latest` タグへ更新します。
@@ -83,7 +83,7 @@ tnpm cache rm                     # tnpm の全キャッシュを削除
 - `run [SCRIPT] [-- ARGS...]`: 省略時はスクリプト一覧。祖先の `node_modules/.bin` を PATH に追加し、pre/post フック、`--if-present`、子プロセスの終了コードをサポート。`--ignore-scripts` は pre/post のみ無効化し、明示したスクリプトは実行します。スクリプト名より後の引数は tnpm のオプションとして解釈しません。
 - `exec` / `x`: ローカル bin を優先し、なければ `~/.tnpm/exec/` に隔離して自動取得・実行。`--package`（複数可）、`--call` / `-c` をサポート。確認プロンプトはなく `--yes` は互換フラグです。実行パッケージはキャッシュに固定し、`--no-cache` で再解決できます。
 - `--engine <node|bun>`: `package.json` の `engines` や `.npmrc` の設定を上書きします。[エンジンの選択](runner.md#エンジンの選択)を参照してください。
-- `init [PATH] [-y]`: PATH は必ずローカルの作成先ディレクトリです（省略時は現在地）。必要ならディレクトリを作成し、package.json の既定値を補完し、既存のフィールドを維持します。`--prefix` 指定時の相対 PATH はその配下です。パッケージ取得や `create-*` 実行は行いません。
+- `init [PATH] [-y]`: PATH は必ずローカルの作成先ディレクトリです（省略時は現在地）。必要ならディレクトリを作成し、package.json の既定値を補完し、既存のフィールドを維持します。パッケージ取得や `create-*` 実行は行いません。
 - `create NAME [ARGS...]`: `create-NAME` を取得・実行する独立したコマンドです。バージョン・タグ・スコープ付きパッケージを指定でき、NAME より後の引数は initializer へそのまま転送します（`--` は省略可）。tnpm 自体のオプションは NAME より前に指定します。NAME は必須で、`init` へのフォールバックはありません。
 - `outdated` の通常表示は枠付き・端末上では色付きの表です。`--plain` は従来の枠なし・色なし形式、`--json` は JSON です。色は `colored` を使用し、リダイレクト時は既定で無効、`NO_COLOR` でも無効化できます。
 - `peerDependencies`: 既定で必須 peer を自動取得し、peer set の共有・分離とバージョン再探索を行い、不一致は警告します。`--legacy-peer-deps` で解決を無効化でき、`--strict-peer-deps` では不一致を `ERESOLVE` にします。[仕様と検証範囲](peer-dependencies.md)。
@@ -96,6 +96,6 @@ tnpm cache rm                     # tnpm の全キャッシュを削除
 - `view`: デフォルトは npm 風の整形表示（概要・配布情報・依存・メンテナー・タグ・公開日時）。`--json` でメタデータ全体を取得できます。npm レジストリのタグ、明示バージョン、一般的な範囲指定（`^` / `~` / 比較演算子 / ワイルドカード / OR / ハイフン）と、ドット区切りフィールド・配列添字に対応。フィールド指定時は従来どおり指定した値だけを表示します。パッケージを省略するか `.` を指定するとローカルのパッケージ名を使用します。
 - `get`: **package.json の取得ではなく npm 設定の取得**。優先順位は既定値 < global npmrc < user npmrc < project `.npmrc` < `npm_config_*` 環境変数 < CLI。`.npmrc` の `${VARIABLE}` / `${VARIABLE?}` 展開、`key[]` 配列、コメント、スコープ別レジストリ・認証に対応。トークン・パスワード・秘密鍵設定などは表示しません。[対応範囲と JSR 設定例](npmrc.md)。
 - `cache`: `~/.tnpm/cache`（レジストリの旧形式・tarball・展開済みパッケージも含む）と `~/.tnpm/exec` の容量を、直下の種類別・合計で表示します。ディスク割り当て量と通常ファイルの論理サイズ・件数を分け、`--json` は正確なバイト数を返します。CoW / hardlink の共有ブロックは重複計上される場合があり、実際に解放される容量とは限りません。
-- `cache rm`: 上記2ディレクトリを確認なしで削除します。`--json` は削除したパス一覧です。npm のキャッシュ、プロジェクトの node_modules / hidden lockfile、その他の `~/.tnpm` 内ファイルは変更しません。シンボリックリンクは参照先を辿らず、`~/.tnpm` 自体がリンクなら拒否します。project / npmrc / `--prefix` に依存せず実行でき、未作成なら容量0・削除なしで成功します。install / exec と同時には実行しないでください。[出力仕様](cli-output.md#cache)。
+- `cache rm`: 上記2ディレクトリを確認なしで削除します。`--json` は削除したパス一覧です。npm のキャッシュ、プロジェクトの node_modules / hidden lockfile、その他の `~/.tnpm` 内ファイルは変更しません。シンボリックリンクは参照先を辿らず、`~/.tnpm` 自体がリンクなら拒否します。project / npmrc に依存せず実行でき、未作成なら容量0・削除なしで成功します。install / exec と同時には実行しないでください。[出力仕様](cli-output.md#cache)。
 - `npm:` エイリアス依存: `"local-name": "npm:real-package@^1"` のような宣言を解決し、実体の名前を維持しながら `node_modules/local-name` に配置します。スコープ付きパッケージと `tnpm install 'alias@npm:real-package@^1'` に対応します。
 - `jsr:` 依存: `tnpm add jsr:@scope/package@RANGE` と `"name": "jsr:@scope/package@RANGE"` に対応します。公式 npm 互換名へ内部変換し、元の宣言と配置名を保持します。`view jsr:@scope/package`、outdated / update / ci / peer も共通処理を使います。直接実行では HTTP(S) / jsr: / npm: import を解決します。[JSR と URL import](jsr-and-url-imports.md)。

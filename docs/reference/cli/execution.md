@@ -62,7 +62,7 @@ tnpm create vite@latest my-app
 ```sh
 tnpm init -y
 tnpm init my-app
-tnpm --prefix ./examples init my-app
+tnpm init examples/my-app
 ```
 
 ネットワークを使わず指定ディレクトリの `package.json` を作成・補完します。`PATH` はローカルパスです。`--yes` は受理しますが、もともと非対話で既定値を埋めます。

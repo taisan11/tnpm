@@ -40,7 +40,7 @@ tnpm は組み込みコマンドを優先して解釈します。最初の名前
 `run`、`exec`、`create` では対象名以降のフラグは**子プロセスに転送**されます。tnpm 自身のフラグは対象より前に置きます。
 
 ```sh
-tnpm --prefix ./app run build -- --watch
+tnpm run build -- --watch
 tnpm exec --package=typescript -- tsc --version
 tnpm create vite my-app --template react
 tnpm run --workspaces --parallel build

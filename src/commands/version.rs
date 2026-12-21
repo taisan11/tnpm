@@ -45,6 +45,7 @@ fn lifecycle(
         .current_dir(root)
         .env("PATH", std::env::join_paths(paths)?)
         .env("npm_lifecycle_event", event)
+        .env(scripts::LIFECYCLE_ENV, "1")
         .env("npm_package_version", version)
         .env("npm_package_json", root.join("package.json"))
         .status()?;

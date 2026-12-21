@@ -33,11 +33,7 @@ pub fn run(root: &Path, options: &Options, config: &Config) -> Result<()> {
     };
     let Some(text) = scripts.str(event) else {
         if is_entry(event) {
-            let cwd = if options.prefix.is_some() {
-                root.to_owned()
-            } else {
-                env::current_dir().context("could not determine current directory")?
-            };
+            let cwd = env::current_dir().context("could not determine current directory")?;
             let entry = cwd.join(event);
             return crate::runner::run(&cwd, &entry, &args, options, config, engine);
         }

@@ -212,6 +212,34 @@ fn every_command_finishes_with_build_version_on_stderr_and_preserves_exit_codes(
 }
 
 #[test]
+#[cfg(unix)]
+fn nested_lifecycle_invocations_do_not_repeat_build_version_footer() {
+    let f = Fixture::new();
+    f.file(
+        "package.json",
+        r#"{"scripts":{"outer":"\"$npm_execpath\" run inner","inner":"printf 'inner-output\\n'"}}"#,
+    );
+    let output = f.invoke(&["run", "outer"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "inner-output\n");
+    let footer = format!(
+        "tnpm v{}({})",
+        env!("CARGO_PKG_VERSION"),
+        env!("TNPM_BUILD_COMMIT")
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        error.lines().filter(|line| *line == footer).count(),
+        1,
+        "{error}"
+    );
+}
+
+#[test]
 fn install_logs_short_phase_counters_on_stderr() {
     use std::collections::BTreeMap;
     let f = Fixture::new();

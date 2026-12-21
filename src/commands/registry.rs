@@ -171,7 +171,10 @@ fn otp_challenge(response: &Response) -> bool {
 fn prompt_otp() -> Result<Option<String>> {
     const LABEL: &str = "Enter one-time password";
     let value = if io::stdin().is_terminal() {
-        rpassword::prompt_password(format!("{LABEL}: "))?
+        let config = rpassword::ConfigBuilder::new()
+            .password_feedback_mask('*')
+            .build();
+        rpassword::prompt_password_with_config(format!("{LABEL}: "), config)?
     } else {
         eprint!("{LABEL}: ");
         io::stderr().flush()?;

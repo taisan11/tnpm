@@ -22,23 +22,16 @@ pub fn run() -> Result<()> {
         return runtime()?.block_on(commands::upgrade::run(&options));
     }
     let cwd = std::env::current_dir().context("could not determine current directory")?;
-    let start = options.prefix.as_deref().unwrap_or(&cwd);
-    let target = if options.command == "init" {
-        options.arguments.first().map(|path| start.join(path))
+    let mut root = if options.command == "init" {
+        options
+            .arguments
+            .first()
+            .map_or_else(|| cwd.clone(), |path| cwd.join(path))
+    } else if options.command == "create" {
+        cwd.clone()
     } else {
-        None
+        config::project_root(&cwd)
     };
-    let start = target.as_deref().unwrap_or(start);
-    let mut root =
-        if options.prefix.is_some() || matches!(options.command.as_str(), "init" | "create") {
-            if start.is_absolute() {
-                start.to_owned()
-            } else {
-                cwd.join(start)
-            }
-        } else {
-            config::project_root(start)
-        };
     if !matches!(
         options.command.as_str(),
         "init"
@@ -95,7 +88,7 @@ pub fn run() -> Result<()> {
     ) {
         anyhow::ensure!(
             !options.workspaces && options.workspace.is_empty(),
-            "authentication and publication commands do not support workspace selection; use --prefix PATH"
+            "authentication and publication commands do not support workspace selection"
         );
         return runtime()?.block_on(async {
             if matches!(

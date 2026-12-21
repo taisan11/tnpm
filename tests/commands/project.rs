@@ -106,8 +106,8 @@ fn init_paths_are_local_and_create_never_falls_back_to_init() {
     assert!(output.contains("\"name\": \"keep\""));
     assert!(output.contains("\"version\": \"2.0.0\""));
     assert!(output.contains("\"keep\": true"));
-    f.ok(&["init", "nested/app", "--prefix", "base"]);
-    assert!(f.root.join("base/nested/app/package.json").is_file());
+    f.ok(&["init", "nested/app"]);
+    assert!(f.root.join("nested/app/package.json").is_file());
     let absolute = f.root.join("absolute project");
     f.ok(&["init", absolute.to_str().unwrap(), "--json"]);
     assert!(absolute.join("package.json").is_file());

@@ -34,6 +34,8 @@ pub enum OutputMode {
 }
 
 const MAX_CAPTURED_OUTPUT: usize = 1024 * 1024;
+/// Marker set for lifecycle child processes so nested tnpm invocations skip the version footer.
+pub const LIFECYCLE_ENV: &str = "TNPM_LIFECYCLE";
 
 pub fn command(
     root: &Path,
@@ -103,6 +105,7 @@ fn command_output(
         .env("npm_package_name", manifest.str("name").unwrap_or(""))
         .env("npm_package_version", manifest.str("version").unwrap_or(""))
         .env("npm_execpath", env::current_exe()?)
+        .env(LIFECYCLE_ENV, "1")
         .env("INIT_CWD", env::current_dir()?);
     if matches!(mode, OutputMode::StdoutToStderr) {
         child.stdout(std::process::Stdio::from(std::io::stderr()));

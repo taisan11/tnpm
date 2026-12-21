@@ -104,6 +104,6 @@ tnpm update -g typescript
 tnpm uninstall -g typescript
 ```
 
-`-g` / `--global` は install・uninstall・update・outdated・ls に対応します。既定は権限昇格不要の `~/.tnpm/global`。workspace 選択と `--no-save` は併用できません。`-g` は共有ストア・`isolated` とは**別の概念**です。
+`-g` / `--global` は install・uninstall・update・outdated・ls に対応します。既定は権限昇格不要で、Unix は `~/.local`、Windows は `%LOCALAPPDATA%\Programs\tnpm`。既定では実行ファイルは tnpm 本体と同じディレクトリに入ります。workspace 選択と `--no-save` は併用できません。`-g` は共有ストア・`isolated` とは**別の概念**です。
 
 [グローバル配置の仕様](../../dependency-sources.md#グローバルインストール) / [配置と lockfile](../../install-and-lockfile.md)

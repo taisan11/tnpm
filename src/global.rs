@@ -38,10 +38,7 @@ pub fn run(options: &Options) -> Result<()> {
     let home = dirs::home_dir().context("home directory not found")?;
     safe_directory(&home.join(".tnpm"))?;
     let config = Config::load(&home.join(".tnpm"), options)?;
-    let prefix = options
-        .prefix
-        .clone()
-        .unwrap_or_else(|| PathBuf::from(config.get("prefix").unwrap()));
+    let prefix = PathBuf::from(config.get("prefix").unwrap());
     let prefix = if prefix.is_absolute() {
         prefix
     } else {
@@ -83,7 +80,6 @@ pub fn run(options: &Options) -> Result<()> {
     }
     let mut local = options.clone();
     local.global = false;
-    local.prefix = Some(root.clone());
     // Relative file arguments refer to the caller, not the global prefix.
     if local.command == "install" {
         for arg in &mut local.arguments {
@@ -144,7 +140,7 @@ fn ensure_unmanaged_packages_absent(
         for name in names {
             ensure!(
                 lock.is_some_and(|l| l.packages.contains_key(&crate::lockfile::child("", &name))),
-                "refusing to remove unmanaged global package {name}; use a dedicated --prefix"
+                "refusing to remove unmanaged global package {name}"
             );
         }
     }

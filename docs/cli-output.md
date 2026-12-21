@@ -47,7 +47,7 @@ mode は `installed` / `lockfile` / `planned`、各変更の kind は `added` / 
 ## init / create / add
 
 - `add` は `install` のエイリアスです。`-D` / `-E` なども同じ意味で処理します。ヘルプでは `install (alias: i, add)` にまとめます。
-- `init [PATH]`: 第1引数は必ずローカルの作成先です。省略すれば現在地、相対パスなら現在地または明示した `--prefix` の配下に package.json を初期化します。`init vite` でも `create-vite` を実行しません。
+- `init [PATH]`: 第1引数は必ずローカルの作成先です。省略すれば現在地、相対パスなら現在地を基準に package.json を初期化します。`init vite` でも `create-vite` を実行しません。
 - `create NAME [ARGS...]`: initializer 専用の独立コマンドです。たとえば `create vite my-app` が `create-vite` を実行します。NAME の省略はエラーです。
 
 ## cache
@@ -73,7 +73,7 @@ JSON の削除結果は、実際に存在して削除したルートのパスだ
 {"removed": ["/home/user/.tnpm/cache", "/home/user/.tnpm/exec"]}
 ```
 
-どちらも存在しなければ `{"removed": []}` です。容量確認・削除はディレクトリを新規作成しません。project、npmrc、`--prefix` に依存せず、npm のキャッシュやプロジェクトの node_modules / hidden lockfile は変更しません。
+どちらも存在しなければ `{"removed": []}` です。容量確認・削除はディレクトリを新規作成しません。project、npmrc に依存せず、npm のキャッシュやプロジェクトの node_modules / hidden lockfile は変更しません。
 
 ## 進捗ログ
 
@@ -117,6 +117,6 @@ stdout / stderr は別々に端末判定します。JSON の stdout をファイ
 tnpm v0.1.0(abcdef0)
 ```
 
-成功・エラー・ヘルプ・`--version`・子コマンド失敗で共通です。既存の終了コードは変更しません。進捗・末尾表示は JSON に混ぜないため、`tnpm update --json > result.json` のように stdout だけ保存できます。
+成功・エラー・ヘルプ・`--version`・子コマンド失敗で共通です。ただし lifecycle スクリプトから呼ばれた子 tnpm では、同じ表示が二重にならないようこの最終行を省略します。既存の終了コードは変更しません。進捗・末尾表示は JSON に混ぜないため、`tnpm update --json > result.json` のように stdout だけ保存できます。
 
 コミットは `build.rs` がビルド時に Git の HEAD から取得して埋め込みます。実行先プロジェクトの Git 状態や実行時の環境変数からは取得しません。HEAD／refs／packed-refs の変更を Cargo の再実行条件に含め、worktree にも対応します。コミットのないリポジトリや Git がないソース配布からのビルドでは `unknown` と表示します。

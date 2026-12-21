@@ -114,16 +114,15 @@ tnpm install -g typescript
 tnpm ls -g
 tnpm update -g typescript
 tnpm uninstall -g typescript
-tnpm install -g --prefix "$HOME/tools" typescript
 ```
 
-既定 prefix は `~/.tnpm/global` です。CLI の `--prefix`、`npm_config_prefix`、npmrc の `prefix` で変更できます。
+既定 prefix は Unix では `~/.local`、Windows では `%LOCALAPPDATA%\Programs\tnpm` です。`npm_config_prefix` や npmrc の `prefix` で変更できます。以前の `~/.tnpm/global` は使用しません。
 
 | OS | パッケージ | 実行ファイル |
 | --- | --- | --- |
 | macOS / Linux | `<prefix>/lib/node_modules` | `<prefix>/bin` の symlink |
 | Windows | `<prefix>/node_modules` | `<prefix>` の `.cmd` shim |
 
-管理者権限は不要ですが、実行ファイルディレクトリを PATH に追加する必要があります。ユーザー / システム PATH は自動変更しません。グローバル管理用の manifest・lockfile をパッケージ配置先の親に保存します。既存の無関係な bin は上書きせず、削除時も所有記録と内容が一致するものだけを削除します。bin の衝突など後半の処理で失敗した場合、パッケージや管理用 manifest の変更が残ることがあります。
+管理者権限は不要です。既定のインストーラーで導入した場合、実行ファイルは tnpm 本体と同じディレクトリ（Unix は `~/.local/bin`、Windows は `%LOCALAPPDATA%\Programs\tnpm`）に入るため、追加の PATH 設定は不要です。別の prefix を指定した場合はその実行ファイルディレクトリを PATH に追加してください。tnpm はユーザー / システム PATH を変更しません。グローバル管理用の manifest・lockfile をパッケージ配置先の親に保存します。既存の無関係な bin は上書きせず、削除時も所有記録と内容が一致するものだけを削除します。bin の衝突など後半の処理で失敗した場合、パッケージや管理用 manifest の変更が残ることがあります。
 
 `-g` は install / uninstall / update / outdated / ls に対応し、workspace 指定とは併用できません。所有管理に manifest・lockfile が必要なため `--no-save` は拒否します。管理外のパッケージが既にある prefix や無関係な package.json は変更せずエラーにします。既存の npm prefix ではなく専用 prefix を使ってください。

@@ -34,7 +34,6 @@ tnpm pack --pack-destination ./artifacts
 tnpm publish --dry-run --ignore-scripts # 送信せず、フックも実行せず確認
 tnpm publish --access public
 tnpm publish ./packages/widget --tag next --otp 123456
-tnpm --prefix ./packages/widget publish
 ```
 
 - 対象はローカルディレクトリのみ（省略時はプロジェクトルート）。`package.json` の名前・バージョンが必須です。名前は小文字の npm 名、バージョンは `1.2.3` / `1.2.3-beta.1` など正規形の SemVer で指定してください。`private` パッケージの publish は `--dry-run` でも拒否します（pack は可能）。
@@ -45,7 +44,7 @@ tnpm --prefix ./packages/widget publish
 - ファイル名をソートし、tar / gzip の時刻を固定して tarball を作ります。通常ファイルは mode 0644、実行可能ファイルと `bin` は 0755。SHA-512 integrity と SHA-1 shasum を計算してレジストリの公開メタデータに含めます。
 - `publishConfig` は文字列の `registry` / `tag` / `access` のみ対応し、その他は黙って無視せず拒否します。優先順位は CLI > publishConfig > 通常のレジストリ / npmrc 設定です。`access` は `public` / `restricted`、後者はスコープ付きのみ。tag は既定 `latest` で、バージョン・バージョン範囲は指定できません。
 - 公開にはレジストリ別のトークン・Basic 認証または client TLS identity が必要です。`--otp CODE` / npmrc の `otp` で最初から `npm-otp` ヘッダーを送れます。
-- 公開・タグ変更・ログアウト・legacy ログインでレジストリが 2FA を要求する 401（`WWW-Authenticate: OTP`）を返した場合は、`npm-notice` ヘッダー（npmjs のセキュリティキー / パスキー認証 URL を含む）を stderr に表示します。OTP が未指定なら `Enter one-time password` とプロンプトして入力を読み、同じリクエストを1回だけ `npm-otp` 付きで再試行します。対話端末では入力を隠し、パイプでは stdin の1行を読みます。stdin が EOF の場合や `--otp` を指定済みの場合は再試行しません。パスキー URL を開いて得たトークンは `--otp` に渡すこともできます。ブラウザの自動起動や WebAuthn の自動ポーリングは行いません。
+- 公開・タグ変更・ログアウト・legacy ログインでレジストリが 2FA を要求する 401（`WWW-Authenticate: OTP`）を返した場合は、`npm-notice` ヘッダー（npmjs のセキュリティキー / パスキー認証 URL を含む）を stderr に表示します。OTP が未指定なら `Enter one-time password` とプロンプトして入力を読み、同じリクエストを1回だけ `npm-otp` 付きで再試行します。対話端末では入力を1文字ごとに `*` でマスクし、パイプでは stdin の1行を読みます。stdin が EOF の場合や `--otp` を指定済みの場合は再試行しません。パスキー URL を開いて得たトークンは `--otp` に渡すこともできます。ブラウザの自動起動や WebAuthn の自動ポーリングは行いません。
 - `pack --json` は1要素の配列、`publish --json` はオブジェクトで、`id` / `filename` / `size` / `unpackedSize` / `shasum` / `integrity` / `files` / `dryRun` を返します。`files` はパス・サイズ・mode。人間向け出力でもファイル一覧を stderr に表示します。
 
 ### lifecycle
@@ -68,6 +67,6 @@ tnpm dist-tag rm @team/widget next
 
 ## 今回の対応外
 
-`unpublish`、`deprecate`、`owner` / `access` / `token` / `profile` 管理、provenance / OIDC trusted publishing、既存 tarball / Git / レジストリ指定からの pack / publish、bundled dependencies の梱包、`workspace:` 範囲の書き換え、workspace 一括公開は未対応です。個別ディレクトリは `--prefix` を使って指定してください。認証・公開・タグ操作の通信は `--offline` で拒否しますが、`pack` と `publish --dry-run` は通信せず動作します。
+`unpublish`、`deprecate`、`owner` / `access` / `token` / `profile` 管理、provenance / OIDC trusted publishing、既存 tarball / Git / レジストリ指定からの pack / publish、bundled dependencies の梱包、`workspace:` 範囲の書き換え、workspace 一括公開は未対応です。個別ディレクトリは `pack` / `publish` の引数で指定してください。認証・公開・タグ操作の通信は `--offline` で拒否しますが、`pack` と `publish --dry-run` は通信せず動作します。
 
 強制除外だけで任意の秘密情報の検出はできません。特に manifest や独自ファイルに秘密がないことを、公開前に確認してください。

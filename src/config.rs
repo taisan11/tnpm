@@ -55,7 +55,7 @@ impl Config {
             .collect();
         let mut prefix = env_values.get("prefix").cloned().unwrap_or_else(|| {
             if options.global {
-                format!("{home}/.tnpm/global")
+                default_global_prefix(&home)
             } else {
                 "/usr/local".into()
             }
@@ -171,11 +171,6 @@ impl Config {
         }
         if let Some(registry) = &options.registry {
             config.set("registry".into(), registry.clone());
-        }
-        if let Some(prefix) = &options.prefix {
-            config
-                .values
-                .insert("prefix".into(), prefix.display().to_string());
         }
         for key in [
             "_auth",
@@ -301,6 +296,29 @@ impl Config {
             }
         }
         Ok(())
+    }
+}
+
+fn default_global_prefix(home: &str) -> String {
+    #[cfg(windows)]
+    {
+        let local = env::var("LOCALAPPDATA")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| {
+                Path::new(home)
+                    .join("AppData/Local")
+                    .to_string_lossy()
+                    .into_owned()
+            });
+        Path::new(&local)
+            .join("Programs/tnpm")
+            .to_string_lossy()
+            .into_owned()
+    }
+    #[cfg(not(windows))]
+    {
+        format!("{home}/.local")
     }
 }
 

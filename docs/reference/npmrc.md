@@ -25,7 +25,7 @@ tnpm は npm 形式のフラットな INI 設定を読み、実装が使用す�
 | `node-linker` | `hoisted` | `hoisted` または `isolated`。CLI: `--node-linker` |
 | `store-dir` | `~/.tnpm/cache` | 共通ストアの親ディレクトリ。**展開後に絶対パス必須**。CLI: `--store-dir` |
 | `cache` | `~/.npm` | npm 互換設定として読み込み・表示。tnpm の主なキャッシュの保存先を変更するキーではない |
-| `prefix` | 通常 `/usr/local`。`-g` の既定は `~/.tnpm/global` | グローバル配置や設定ファイル参照で使用 |
+| `prefix` | 通常 `/usr/local`。`-g` の既定は Unix で `~/.local`、Windows で `%LOCALAPPDATA%\Programs\tnpm` | グローバル配置や設定ファイル参照で使用 |
 | `ignore-scripts` | `false` | lifecycle スクリプトを無効化 |
 | `engine-strict` | 未設定（false 相当） | engines の不一致をエラー化 |
 | `engine` | 未設定 | 実行エンジンを `node` または `bun` に指定 |
