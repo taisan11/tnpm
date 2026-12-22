@@ -27,6 +27,7 @@ pub(super) struct Context<'a> {
     node_version: RefCell<Option<Option<String>>>,
     bun_version: RefCell<Option<Option<String>>>,
     pub(super) source_tarballs: RefCell<FxHashMap<String, Vec<u8>>>,
+    version_cache: Option<std::path::PathBuf>,
 }
 
 impl<'a> Context<'a> {
@@ -36,10 +37,13 @@ impl<'a> Context<'a> {
             options,
             config,
             engine: Engine::select(config, manifest),
-            progress: Progress::new(matches!(
-                options.command.as_str(),
-                "install" | "update" | "ci" | "uninstall" | "exec" | "create"
-            )),
+            progress: Progress::new(
+                matches!(
+                    options.command.as_str(),
+                    "install" | "update" | "ci" | "uninstall" | "exec" | "create"
+                ) && config.get("progress") != Some("false")
+                    && !matches!(config.get("loglevel"), Some("silent" | "error" | "warn")),
+            ),
             clients: RefCell::new(FxHashMap::default()),
             versions: RefCell::new(FxHashMap::default()),
             source_root: RefCell::new(std::env::current_dir().unwrap_or_default()),
@@ -47,6 +51,10 @@ impl<'a> Context<'a> {
             node_version: RefCell::new(None),
             bun_version: RefCell::new(None),
             source_tarballs: RefCell::new(FxHashMap::default()),
+            version_cache: config
+                .get("store-dir")
+                .and_then(|dir| std::path::Path::new(dir).parent())
+                .map(|parent| parent.join("tool-versions")),
         }
     }
 
@@ -55,13 +63,17 @@ impl<'a> Context<'a> {
     }
     pub(super) fn node_version(&self) -> Option<String> {
         if self.node_version.borrow().is_none() {
-            *self.node_version.borrow_mut() = Some(super::platform::node_version(self.engine));
+            *self.node_version.borrow_mut() = Some(super::platform::node_version(
+                self.engine,
+                self.version_cache.as_deref(),
+            ));
         }
         self.node_version.borrow().as_ref().cloned().flatten()
     }
     pub(super) fn bun_version(&self) -> Option<String> {
         if self.bun_version.borrow().is_none() {
-            *self.bun_version.borrow_mut() = Some(super::platform::bun_version());
+            *self.bun_version.borrow_mut() =
+                Some(super::platform::bun_version(self.version_cache.as_deref()));
         }
         self.bun_version.borrow().as_ref().cloned().flatten()
     }
@@ -235,11 +247,23 @@ impl<'a> Context<'a> {
             .as_deref()
             .or_else(|| self.config.get("omit"))
             .unwrap_or("");
-        let dev = self.options.production
-            || std::env::var("NODE_ENV").as_deref() == Ok("production")
-            || omit.split(',').any(|s| s == "dev");
+        let include = self
+            .options
+            .include
+            .as_deref()
+            .or_else(|| self.config.get("include"))
+            .unwrap_or("");
+        let listed = |list: &str, kind: &str| list.split(',').any(|s| s.trim() == kind);
+        let omitted = |kind: &str| listed(omit, kind) && !listed(include, kind);
+        let dev = !listed(include, "dev")
+            && (self.options.production
+                || std::env::var("NODE_ENV").as_deref() == Ok("production"))
+            || omitted("dev");
+        let prod =
+            omitted("prod") && !flag(data, "dev") && !flag(data, "optional") && !flag(data, "peer");
         (dev && flag(data, "dev"))
-            || (omit.split(',').any(|s| s == "optional") && flag(data, "optional"))
-            || (omit.split(',').any(|s| s == "peer") && flag(data, "peer"))
+            || prod
+            || (omitted("optional") && flag(data, "optional"))
+            || (omitted("peer") && flag(data, "peer"))
     }
 }

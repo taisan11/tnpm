@@ -20,10 +20,23 @@ tnpm [OPTIONS] <COMMAND|SCRIPT> [ARGS...]
 ## 引数の解釈
 
 - 値を取るオプションは `--registry url` と `--registry=url` の両形式を使えます。`-p` / `-c` も別引数または `-p=value` / `-c=value` で指定できます。
+- 真偽値オプションは `--ignore-scripts=false` や `--production=true` のように値を指定でき、`--no-ignore-scripts` のような否定形も使えます（対応するもののみ）。
+- npm のスコープ付き設定は `--@scope:registry=URL`、`--//host/path/:_authToken=TOKEN` のように CLI から直接指定できます。`--cache`、`--script-shell`、`--save-prefix`、`--cafile`、`--certfile`、`--keyfile`、`--node-options` も npm 設定値として受理します。
 - `run`、`exec` / `x`、`create` の最初の対象、および省略形のスクリプト名より後は、オプションを含めて子プロセスに転送します。直後の `--` は取り除きます。tnpm 自体のオプションは対象より前に置いてください。
 - 明示的な `--` 以降は tnpm のオプションとして解釈しません。`run -- test --watch` のように対象を `--` の後に置くこともできます。それ以外のコマンドでは転送引数が使用できない場合があります。
 - `ls` / `prune` の `--all`、`ls` の `--depth`、`version` 固有、`update --latest`、`outdated --plain` は対応コマンドの**後**に指定します。その他の共通オプションは対象の前に置けます。
 - パーサーが受理することとコマンドに効果があることは異なります。下表の「対象」は実際にその設定を利用する機能です。未知のオプションはエラーです。
+
+### コマンド別名
+
+npm でよく使われる別名も組み込みコマンドとして解決します。
+
+- `install`: `i`, `add`, `in`, `ins`, `inst`, `insta`, `instal`, `isnt`, `isnta`, `isntal`, `isntall`
+- `uninstall`: `remove`, `rm`, `r`, `un`, `unlink`
+- `update`: `u`, `up`, `udpate`（`upgrade` は tnpm 自身の更新コマンドのため npm の別名にはしません）
+- `ls`: `list`、`view`: `info`, `show`, `v`、`rebuild`: `rb`、`run`: `run-script`
+- `ci`: `clean-install`, `ic`, `install-clean`, `isntall-clean`、`dist-tag`: `dist-tags`
+- `dist-tag` の操作名も `ls`/`list`/`l`/`sl`、`add`/`a`/`set`/`s`、`rm`/`remove`/`r`/`del`/`d` を受け付けます。
 
 ```sh
 tnpm run --ignore-scripts build -- --watch
@@ -68,11 +81,22 @@ tnpm ls --depth=1 --json
 | オプション | 対象・動作 |
 | --- | --- |
 | `-h`, `--help` | ヘルプを表示して終了。スクリプト等の対象より後では子プロセスに渡す。 |
-| `-V`, `--version` | tnpm 自体のバージョンを表示して終了。`version` コマンドとは別。 |
+| `-V`, `-v`, `--version` | tnpm 自体のバージョンを表示して終了。`version` コマンドとは別。 |
 | `--json` | 対応コマンドの結果を JSON で出力。`run` は一覧表示に適用し、`exec` / `create` は子プロセスの出力形式を変更しない。 |
 | `--registry URL` | レジストリを使用するコマンドの URL を指定。スコープ設定・認証の詳細は [npmrc](npmrc.md)。 |
 | `--userconfig PATH` | 読み込む user npmrc を指定。 |
 | `--globalconfig PATH` | 読み込む global npmrc を指定。 |
+| `--prefix PATH` | ローカルコマンドのプロジェクトディレクトリを指定。`-g` と併用するとグローバル prefix になります。 |
+| `--color[=auto\|always\|never]` / `--no-color` | 色の出力を制御します。`--color` 単体は always と同じです。 |
+| `--loglevel LEVEL` | `silent` / `error` / `warn` / `notice` / `http` / `info` / `verbose` / `silly` を受理します。`silent` / `error` / `warn` では進捗と最終フッターを抑制します。 |
+| `--silent`, `-s` / `--quiet`, `-q` / `--verbose` | `--loglevel=silent` / `warn` / `verbose` の別名です。 |
+| `--no-audit`, `--audit[=BOOL]` | 互換用に受理し設定値として保持します。tnpm は install 後に自動 audit しません。 |
+| `--no-fund`, `--fund[=BOOL]` | 互換用に受理し設定値として保持します。tnpm は install 後に自動で funding を表示しません。 |
+| `--no-progress`, `--progress[=BOOL]` | 進捗表示を無効化します。 |
+| `--no-package-lock`, `--package-lock[=BOOL]` | 互換用に受理します。tnpm は npm の `package-lock.json` を読み書きしません。 |
+| `--foreground-scripts`, `--bin-links`, `--install-links`, `--prefer-offline`, `--prefer-online`, `--update-notifier` | 互換用に真偽値設定として受理します。 |
+| `--provenance`, `--no-provenance` | 真偽値設定として受理します。`true` の publish は未対応エラー、`false` は通常どおり動作します。 |
+| `--@scope:registry=URL` など | スコープ付きレジストリ・認証設定を CLI から上書きします。値は `get` で秘密情報を除いて確認できます。 |
 | `--node-linker hoisted\|isolated` | install / ci / update / uninstall の配置方法。既定は hoisted。 |
 | `--store-dir PATH` | 展開済みパッケージの共有キャッシュディレクトリ（絶対パス）。 |
 | `--no-cache` | `view` や install 系のレジストリ／パッケージキャッシュを読み書きせず、`exec` / `create` は再解決。install 系では `--offline` と併用不可。 |
@@ -86,12 +110,18 @@ tnpm ls --depth=1 --json
 | --- | --- |
 | `-D`, `--save-dev` | `install PACKAGE...` の保存先を `devDependencies` にする。 |
 | `-O`, `--save-optional` | `install PACKAGE...` の保存先を `optionalDependencies` にする。`-D` と両方指定した場合はこちらを優先。 |
+| `-P`, `--save-prod` | `install PACKAGE...` の保存先を `dependencies` にする。後から指定した保存先フラグが優先されます。 |
 | `-E`, `--save-exact` | `install PACKAGE...` や `update --latest` で完全一致バージョンを保存。 |
+| `--save-prefix PREFIX` | `install PACKAGE...` で範囲を新規保存する際の接頭辞（既定 `^`）。 |
 | `-S`, `--save` | 互換用に受理するフラグ。追加の動作はない。 |
 | `--no-save` | install / uninstall / update で manifest と lockfile を保存しない。依存の配置は通常どおり行う。 |
 | `--package-lock-only` | install / uninstall / update で解決・保存のみ行い、`node_modules` を変更しない。名前に反して npm の `package-lock.json` は扱わず、`tnpm-lock.json` を使う。`--no-save` 併用時は保存もしない。`ci` / `prune` では不可。 |
-| `--omit TYPES` | install / ci / update / prune で `dev`、`optional`、`peer` の配置を省略。カンマ区切りを指定可能（例 `--omit=dev,optional`）。lockfile から依存を削除する指定ではない。 |
-| `--production` | install 系で dev 依存の配置を省略。 |
+| `--omit TYPES` | install / ci / update / prune / audit で `dev`、`optional`、`peer`、`prod` の配置を省略。カンマ区切り・複数回指定に対応（例 `--omit=dev --omit=optional`）。lockfile から依存を削除する指定ではない。 |
+| `--include TYPES` | `--omit` や `NODE_ENV=production` による省略を、指定した種類について打ち消す。 |
+| `--no-optional` | `--omit=optional` の別名です。 |
+| `--only prod\|dev` | `--only=prod` は `dev`/`optional`/`peer` を、`--only=dev` は `prod`/`optional`/`peer` を省略する旧来の npm フラグです。 |
+| `--production` | install 系で dev 依存の配置を省略。`--include=dev` で打ち消せます。 |
+| `--install-strategy hoisted\|nested\|shallow\|linked` | `hoisted` は `--node-linker=hoisted`、それ以外は `--node-linker=isolated` に対応させます。 |
 | `--ignore-scripts` | install 系ではライフサイクルフックを無効化。`run` では明示スクリプトを実行し pre/post のみ無効化。`version` でもフックを無効化。 |
 | `--trust PACKAGE` | install 系 / exec / create / rebuild で組み込み・ルート manifest の許可リストを実行中だけ拡張。複数回可。実際のパッケージ名を指定。永続保存なし。 |
 | `--legacy-peer-deps` | install 系で peer 依存の解決・検証を無効化。 |

@@ -4,7 +4,12 @@ pub mod table;
 pub mod view;
 
 use colored::Colorize;
-use std::io::{self, IsTerminal};
+use std::{
+    io::{self, IsTerminal},
+    sync::atomic::{AtomicI8, Ordering},
+};
+
+static COLOR: AtomicI8 = AtomicI8::new(-1);
 
 #[derive(Clone, Copy)]
 pub enum Tone {
@@ -21,7 +26,23 @@ pub fn init() {
     colored::control::set_override(true);
 }
 
+pub fn configure(color: Option<bool>) {
+    COLOR.store(
+        match color {
+            Some(true) => 1,
+            Some(false) => 0,
+            None => -1,
+        },
+        Ordering::Relaxed,
+    );
+}
+
 fn enabled(terminal: bool) -> bool {
+    match COLOR.load(Ordering::Relaxed) {
+        1 => return true,
+        0 => return false,
+        _ => {}
+    }
     if std::env::var_os("NO_COLOR").is_some() {
         return false;
     }

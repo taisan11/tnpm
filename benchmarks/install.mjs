@@ -33,10 +33,13 @@ try {
     { cwd: fixture.projects[tool], env: fixture.environments[tool], timeout: 180_000 });
   const clean = tool => rm(join(fixture.projects[tool], 'node_modules'), { recursive: true, force: true });
   let expected;
+  const direct = [...Object.keys(fixture.manifest.dependencies ?? {}), ...Object.keys(fixture.manifest.devDependencies ?? {})];
+  assert.ok(direct.includes('hono'), 'template must depend on hono');
   const validate = async tool => {
     assert.deepEqual(JSON.parse(await readFile(join(fixture.projects[tool], 'package.json'), 'utf8')), fixture.manifest, `${tool} changed package.json`);
     const installed = await installedPackages(fixture.projects[tool]);
-    assert.ok(installed.some(s => s.startsWith('hono@')) && installed.some(s => s.startsWith('wrangler@')));
+    assert.ok(installed.some(s => s.startsWith('hono@')), `${tool} did not install hono`);
+    for (const name of direct) assert.ok(installed.some(s => s.startsWith(`${name}@`)), `${tool} did not install direct dependency ${name}`);
     if (!expected) expected = installed;
     assert.deepEqual(installed, expected, `${tool} installed a different package/version multiset`);
     // Import the actual library, not just its manifest; lifecycle scripts run during install.

@@ -53,13 +53,18 @@ impl Config {
                     .then(|| (env_key(&key[11..]), value.to_string_lossy().into_owned()))
             })
             .collect();
-        let mut prefix = env_values.get("prefix").cloned().unwrap_or_else(|| {
-            if options.global {
-                default_global_prefix(&home)
-            } else {
-                "/usr/local".into()
-            }
-        });
+        let mut prefix = options
+            .prefix
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .or_else(|| env_values.get("prefix").cloned())
+            .unwrap_or_else(|| {
+                if options.global {
+                    default_global_prefix(&home)
+                } else {
+                    "/usr/local".into()
+                }
+            });
         let userconfig = expand_path(
             &options
                 .userconfig
@@ -74,7 +79,8 @@ impl Config {
             arrays: BTreeMap::new(),
         };
         user.read_npmrc(&PathBuf::from(&userconfig), &home)?;
-        if !env_values.contains_key("prefix")
+        if options.prefix.is_none()
+            && !env_values.contains_key("prefix")
             && let Some(value) = user.get("prefix")
         {
             prefix = value.to_owned();
@@ -106,6 +112,12 @@ impl Config {
                 ("ignore-scripts".into(), "false".into()),
                 ("allow-same-version".into(), "false".into()),
                 ("preid".into(), String::new()),
+                ("save-prefix".into(), "^".into()),
+                ("save-exact".into(), "false".into()),
+                ("audit".into(), "true".into()),
+                ("fund".into(), "true".into()),
+                ("progress".into(), "true".into()),
+                ("loglevel".into(), "notice".into()),
             ]),
             arrays: BTreeMap::new(),
         };
@@ -123,6 +135,32 @@ impl Config {
                 value
             };
             config.set(key, value);
+        }
+        for (key, value) in &options.config {
+            let value = if path_key(key) {
+                expand_path(value, &home)
+            } else {
+                value.clone()
+            };
+            config.set(key.clone(), value);
+        }
+        if let Some(path) = &options.prefix {
+            config.set("prefix".into(), path.display().to_string());
+        }
+        if let Some(tag) = &options.tag {
+            config.set("tag".into(), tag.clone());
+        }
+        if let Some(level) = &options.loglevel {
+            config.set("loglevel".into(), level.clone());
+        }
+        if let Some(color) = options.color {
+            config.set("color".into(), color.to_string());
+        }
+        if let Some(omit) = &options.omit {
+            config.set("omit".into(), omit.clone());
+        }
+        if let Some(include) = &options.include {
+            config.set("include".into(), include.clone());
         }
         if let Some(path) = &options.userconfig {
             config.set("userconfig".into(), expand_path(path, &home));

@@ -153,3 +153,19 @@ fn transitive_aliases_with_different_targets_are_not_deduplicated_by_version() {
     f.ok(&["ci", "--ignore-scripts"]);
     f.ok(&["ls", "--all", "--json"]);
 }
+
+#[test]
+fn npm_command_aliases_dispatch_to_supported_commands() {
+    let f = Fixture::new();
+    f.single("app", "");
+    f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
+    f.ok(&["in", "--ignore-scripts"]);
+    assert!(f.root.join("node_modules/app/package.json").is_file());
+    let list = f.ok(&["list", "--json"]);
+    assert!(list.contains("\"app\""), "{list}");
+    assert_eq!(f.ok(&["info", "app", "version", "--json"]), "\"1.0.0\"\n");
+    f.ok(&["up", "--ignore-scripts"]);
+    f.ok(&["rb", "--ignore-scripts"]);
+    f.file("package.json", r#"{"scripts":{"hello":"echo hi"}}"#);
+    assert_eq!(f.ok(&["run-script", "hello"]), "hi\n");
+}

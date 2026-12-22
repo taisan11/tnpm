@@ -539,6 +539,7 @@ fn dist_tags_use_scoped_endpoints_with_uncached_list_add_and_remove() {
     assert_eq!(f.ok(&["dist-tag"]), "latest: 1.0.0\nnext: 2.0.0\n");
     let json = f.ok(&["dist-tag", "ls", "@team/demo", "--json"]);
     nojson::RawJson::parse(&json).unwrap();
+    assert_eq!(f.ok(&["dist-tags", "list", "@team/demo", "--json"]), json);
     f.ok(&["dist-tag", "add", "@team/demo@2.0.0", "beta"]);
     f.ok(&["dist-tag", "rm", "@team/demo", "beta"]);
     let writes = f.writes.lock().unwrap();

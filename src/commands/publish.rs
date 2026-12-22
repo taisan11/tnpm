@@ -291,7 +291,7 @@ async fn dist_tag(root: &Path, options: &Options, config: &Config) -> Result<()>
     let args = &options.arguments;
     let action = args.first().map(String::as_str).unwrap_or("ls");
     let (name, version, tag, method) = match action {
-        "ls" | "list" if args.len() <= 2 => {
+        "ls" | "list" | "l" | "sl" if args.len() <= 2 => {
             let name = args
                 .get(1)
                 .cloned()
@@ -304,7 +304,7 @@ async fn dist_tag(root: &Path, options: &Options, config: &Config) -> Result<()>
                 .context("dist-tag ls requires a package name or package.json")?;
             (name, None, None, Method::GET)
         }
-        "add" if (2..=3).contains(&args.len()) => {
+        "add" | "a" | "set" | "s" if (2..=3).contains(&args.len()) => {
             let (name, version) = spec::package_spec(&args[1])?;
             let version = version.context("dist-tag add requires package@version")?;
             ensure!(
@@ -324,7 +324,7 @@ async fn dist_tag(root: &Path, options: &Options, config: &Config) -> Result<()>
                 Method::PUT,
             )
         }
-        "rm" | "remove" if args.len() == 3 => {
+        "rm" | "remove" | "r" | "del" | "d" if args.len() == 3 => {
             (args[1].clone(), None, Some(args[2].clone()), Method::DELETE)
         }
         _ => anyhow::bail!(

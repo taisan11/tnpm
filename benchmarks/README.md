@@ -72,7 +72,7 @@ node --test benchmarks/tests/install-fixture.test.mjs
 - Bun と tnpm は展開済みキャッシュを利用しますが、キャッシュ形式・検証・clone/link の実装は異なります。OS のファイルキャッシュも warm です。
 - 結果は `results/install-tnpm-bun-scripts.md` / `.json`。取得コミット・manifest・npm の基準 lockfile・実行コマンド・ツールのバージョン・tnpm バイナリの checksum・全サンプルを保存します。`--output=PREFIX` で別名に保存できます。
 
-[過去のスクリプト無効時の実測結果](results/install-cloudflare-workers.md)
+[既定スクリプト方針での実測結果（最適化後）](results/install-tnpm-bun-scripts-optimized.md) / [最適化前](results/install-tnpm-bun-scripts.md) / [過去のスクリプト無効時の実測結果](results/install-cloudflare-workers.md)
 
 ## 依存グラフのデータ配置を変更前後で比較（完全ローカル）
 

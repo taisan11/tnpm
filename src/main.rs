@@ -42,9 +42,33 @@ fn main() -> std::process::ExitCode {
             }
         };
     }
+    let parsed = arguments().and_then(cli::parse);
     style::init();
+    if let Some(color) = parsed
+        .as_ref()
+        .ok()
+        .and_then(|options| options.as_ref())
+        .and_then(|options| options.color)
+    {
+        style::configure(Some(color));
+    }
+    let suppress_footer = parsed
+        .as_ref()
+        .ok()
+        .and_then(|options| options.as_ref())
+        .and_then(|options| {
+            options
+                .loglevel
+                .clone()
+                .or_else(|| std::env::var("npm_config_loglevel").ok())
+        })
+        .is_some_and(|level| matches!(level.as_str(), "silent" | "error" | "warn"));
     profile.mark("initialize_ms");
-    let result = app::run();
+    let result = match parsed {
+        Ok(Some(options)) => app::run(options),
+        Ok(None) => Ok(()),
+        Err(error) => Err(error),
+    };
     profile.mark("application_ms");
     progress::finish();
     let status = match result {
@@ -70,7 +94,7 @@ fn main() -> std::process::ExitCode {
     // Flush machine-readable/normal output before the final diagnostic footer.
     use std::io::Write;
     let _ = std::io::stdout().flush();
-    if std::env::var_os(scripts::LIFECYCLE_ENV).is_none() {
+    if !suppress_footer && std::env::var_os(scripts::LIFECYCLE_ENV).is_none() {
         eprintln!(
             "{}",
             style::stderr(
@@ -86,4 +110,15 @@ fn main() -> std::process::ExitCode {
     profile.mark("output_ms");
     profile.timestamp("leaving_unix");
     status
+}
+
+fn arguments() -> anyhow::Result<Vec<String>> {
+    std::env::args_os()
+        .skip(1)
+        .map(|argument| {
+            argument
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("command line contains a non-UTF-8 argument"))
+        })
+        .collect()
 }

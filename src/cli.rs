@@ -1,12 +1,17 @@
 use std::path::PathBuf;
 
 static COMMAND_ALIASES: phf::Map<&'static str, &'static str> = phf::phf_map! {
-    "i" => "install",
-    "add" => "install",
-    "remove" => "uninstall",
-    "rm" => "uninstall",
+    "i" | "add" | "in" | "ins" | "inst" | "insta" | "instal" | "isnt" | "isnta" | "isntal" | "isntall" => "install",
+    "remove" | "rm" | "unlink" | "r" | "un" => "uninstall",
     "x" => "exec",
     "why" => "explain",
+    "u" | "up" | "udpate" => "update",
+    "rb" => "rebuild",
+    "list" => "ls",
+    "info" | "show" | "v" => "view",
+    "run-script" => "run",
+    "clean-install" | "ic" | "install-clean" | "isntall-clean" => "ci",
+    "dist-tags" => "dist-tag",
 };
 
 #[derive(Clone, Debug, Default)]
@@ -20,6 +25,7 @@ pub struct Options {
     pub registry: Option<String>,
     pub userconfig: Option<String>,
     pub globalconfig: Option<String>,
+    pub prefix: Option<PathBuf>,
     pub node_linker: Option<String>,
     pub package_import_method: Option<String>,
     pub store_dir: Option<PathBuf>,
@@ -29,10 +35,12 @@ pub struct Options {
     pub allow_same_version: bool,
     pub save_dev: bool,
     pub save_optional: bool,
+    pub save_prod: bool,
     pub save_exact: bool,
     pub no_save: bool,
     pub lock_only: bool,
     pub omit: Option<String>,
+    pub include: Option<String>,
     pub production: bool,
     pub if_present: bool,
     pub yes: bool,
@@ -49,6 +57,7 @@ pub struct Options {
     pub engine_strict: bool,
     pub engine: Option<crate::engine::Engine>,
     pub workspaces: bool,
+    pub no_workspaces: bool,
     pub workspace: Vec<String>,
     pub trust: Vec<String>,
     pub parallel: bool,
@@ -62,6 +71,9 @@ pub struct Options {
     pub access: Option<String>,
     pub dry_run: bool,
     pub pack_destination: Option<PathBuf>,
+    pub loglevel: Option<String>,
+    pub color: Option<bool>,
+    pub config: Vec<(String, String)>,
 }
 
 const COMMANDS: &[&str] = &[
@@ -95,10 +107,52 @@ const COMMANDS: &[&str] = &[
     "dist-tag",
 ];
 
-const HELP: &str = "tnpm - A fast, small npm-compatible package manager\n\nUsage: tnpm [OPTIONS] <COMMAND|SCRIPT> [ARGS...]\n\nCommands:\n  ls, fund, version, upgrade, view, get, cache\n  install (alias: i, add)\n  uninstall (alias: remove, rm)\n  exec (alias: x)\n  explain (alias: why), rebuild, audit\n  ci, init\n  create\n  alias create, alias delete\n  outdated, update, prune, run\n\nOptions:\n  --json  --no-cache  --registry <URL>\n  --global, -g  --workspace, -w <NAME|PATH>  --workspaces\n  --engine <node|bun>  --engine-strict  --trust <PACKAGE>\n  --parallel  --topological  --concurrency <N>  --audit-level <LEVEL>\n  --userconfig <PATH>  --globalconfig <PATH>  --latest
-  --node-linker <hoisted|isolated>  --store-dir <PATH>\n  --package-import-method <auto|hardlink|copy|clone-or-copy>\n  --all, -a  --depth <N>  --preid <ID>  --no-git-tag-version\n  --allow-same-version  --ignore-scripts  --legacy-peer-deps\n  --no-legacy-peer-deps  --strict-peer-deps  --force, -f\n  --offline  --save-dev, -D  --save-optional, -O\n  --save-exact, -E  --no-save  --save, -S\n  --package-lock-only  --omit <TYPES>  --production  --if-present\n  --yes, -y  --call, -c <COMMAND>  --package, -p <PACKAGE>  --plain\n  -h, --help  -V, --version\n";
+const HELP: &str = "tnpm - A fast, small npm-compatible package manager\n\nUsage: tnpm [OPTIONS] <COMMAND|SCRIPT> [ARGS...]\n\nCommands:\n  ls (alias: list), fund, version, upgrade, view (alias: info, show, v), get, cache\n  install (alias: i, add)\n  uninstall (alias: remove, rm)\n  exec (alias: x)\n  explain (alias: why), rebuild (alias: rb), audit\n  ci (alias: clean-install, ic), init\n  create\n  alias create, alias delete\n  outdated, update (alias: u, up), prune, run (alias: run-script)\n  dist-tag (alias: dist-tags)\n  more aliases: in, inst, un, r, u, up, rb, list, info, show, v, ic, clean-install\n\nOptions:\n  --json  --no-cache  --registry <URL>  --prefix <PATH>\n  --global, -g  --workspace, -w <NAME|PATH>  --workspaces  --no-workspaces\n  --engine <node|bun>  --engine-strict  --trust <PACKAGE>\n  --parallel  --topological  --concurrency <N>  --audit-level <LEVEL>\n  --userconfig <PATH>  --globalconfig <PATH>  --latest\n  --node-linker <hoisted|isolated>  --store-dir <PATH>\n  --package-import-method <auto|hardlink|copy|clone-or-copy>\n  --all, -a  --depth <N>  --preid <ID>  --no-git-tag-version\n  --allow-same-version  --ignore-scripts  --legacy-peer-deps\n  --no-legacy-peer-deps  --strict-peer-deps  --force, -f\n  --offline  --save-dev, -D  --save-optional, -O  --save-prod, -P\n  --save-exact, -E  --no-save  --save, -S\n  --package-lock-only  --omit <TYPES>  --include <TYPES>  --only <prod|dev>\n  --production  --if-present  --no-audit  --no-fund  --no-progress\n  --silent, -s  --quiet, -q  --loglevel <LEVEL>  --color[=auto|always|never]\n  --yes, -y  --call, -c <COMMAND>  --package, -p <PACKAGE>  --plain\n  -h, --help  -V, --version, -v\n";
 
 const PUBLISH_HELP: &str = "\nAuthentication and publication:\n  login, adduser, logout, whoami\n  pack [DIRECTORY], publish [DIRECTORY]\n  dist-tag <ls [PACKAGE]|add PACKAGE@VERSION [TAG]|rm PACKAGE TAG>\n  --auth-type <web|legacy>  --scope <SCOPE>  --otp <CODE>\n  --tag <TAG>  --access <public|restricted>  --dry-run\n  --pack-destination <PATH>\n";
+
+fn boolean(name: &str, inline: Option<&str>, default: bool) -> anyhow::Result<bool> {
+    match inline {
+        None => Ok(default),
+        Some("true") => Ok(true),
+        Some("false") => Ok(false),
+        Some(value) => anyhow::bail!("{name} expects true or false, got {value:?}"),
+    }
+}
+
+fn color_value(name: &str, inline: Option<&str>) -> anyhow::Result<Option<bool>> {
+    match inline {
+        None | Some("true" | "always") => Ok(Some(true)),
+        Some("false" | "never") => Ok(Some(false)),
+        Some("auto") => Ok(None),
+        Some(value) => anyhow::bail!("{name} expects always, never or auto, got {value:?}"),
+    }
+}
+
+fn append_types(target: &mut Option<String>, value: &str, name: &str) -> anyhow::Result<()> {
+    let mut parts = Vec::new();
+    for part in value.split(',') {
+        let part = part.trim();
+        if !matches!(part, "dev" | "optional" | "peer" | "prod") {
+            anyhow::bail!("{name} must be dev, optional, peer or prod");
+        }
+        if !parts.contains(&part) {
+            parts.push(part);
+        }
+    }
+    if parts.is_empty() {
+        anyhow::bail!("{name} requires a dependency type");
+    }
+    if let Some(existing) = target.as_mut() {
+        if !existing.is_empty() {
+            existing.push(',');
+        }
+        existing.push_str(&parts.join(","));
+    } else {
+        *target = Some(parts.join(","));
+    }
+    Ok(())
+}
 
 /// Parse tnpm options until an operand starts a script or executable's arguments.
 pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Options>> {
@@ -116,11 +170,28 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
             let (name, inline) = arg
                 .split_once('=')
                 .map_or((arg.as_str(), None), |(n, v)| (n, Some(v)));
+            if let Some(key) = name.strip_prefix("--").filter(|key| key.contains(':')) {
+                if key.is_empty() || key.chars().any(char::is_whitespace) {
+                    bail!("invalid config option: {name}");
+                }
+                let value = if let Some(value) = inline {
+                    value.to_owned()
+                } else {
+                    i += 1;
+                    raw.get(i)
+                        .with_context(|| format!("{name} requires a value"))?
+                        .clone()
+                };
+                options.config.push((key.to_owned(), value));
+                i += 1;
+                continue;
+            }
             let takes_value = matches!(
                 name,
                 "--registry"
                     | "--userconfig"
                     | "--globalconfig"
+                    | "--prefix"
                     | "--node-linker"
                     | "--engine"
                     | "--package-import-method"
@@ -128,6 +199,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                     | "--depth"
                     | "--preid"
                     | "--omit"
+                    | "--include"
+                    | "--only"
+                    | "--install-strategy"
                     | "--call"
                     | "-c"
                     | "--package"
@@ -143,6 +217,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                     | "--tag"
                     | "--access"
                     | "--pack-destination"
+                    | "--loglevel"
+                    | "--save-prefix"
+                    | "--cache"
+                    | "--script-shell"
+                    | "--cafile"
+                    | "--certfile"
+                    | "--keyfile"
+                    | "--node-options"
             );
             let value = if takes_value {
                 Some(if let Some(value) = inline {
@@ -154,9 +236,6 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                         .clone()
                 })
             } else {
-                if inline.is_some() {
-                    bail!("{name} does not take a value");
-                }
                 None
             };
             match name {
@@ -164,16 +243,25 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                     print!("{HELP}{PUBLISH_HELP}");
                     return Ok(None);
                 }
-                "--version" | "-V" => {
+                "--version" | "-V" | "-v" => {
                     println!("{}", env!("CARGO_PKG_VERSION"));
                     return Ok(None);
                 }
-                "--json" => options.json = true,
-                "--no-cache" => options.no_cache = true,
+                "--json" => options.json = boolean(name, inline, true)?,
+                "--no-json" => options.json = !boolean(name, inline, true)?,
+                "--no-cache" => options.no_cache = boolean(name, inline, true)?,
                 "--registry" => options.registry = value,
                 "--userconfig" => options.userconfig = value,
                 "--globalconfig" => options.globalconfig = value,
+                "--prefix" => options.prefix = value.map(PathBuf::from),
                 "--node-linker" => options.node_linker = value,
+                "--install-strategy" => {
+                    options.node_linker = Some(match value.as_deref() {
+                        Some("hoisted") => "hoisted".into(),
+                        Some("nested" | "shallow" | "linked") => "isolated".into(),
+                        _ => bail!("--install-strategy must be hoisted, nested, shallow or linked"),
+                    });
+                }
                 "--package-import-method" => options.package_import_method = value,
                 "--store-dir" => options.store_dir = value.map(PathBuf::from),
                 "--auth-type" => options.auth_type = value,
@@ -181,10 +269,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                 "--otp" => options.otp = value,
                 "--tag" => options.tag = value,
                 "--access" => options.access = value,
-                "--dry-run" => options.dry_run = true,
+                "--dry-run" => options.dry_run = boolean(name, inline, true)?,
+                "--no-dry-run" => options.dry_run = !boolean(name, inline, true)?,
                 "--pack-destination" => options.pack_destination = value.map(PathBuf::from),
                 "--all" | "-a" if matches!(options.command.as_str(), "ls" | "prune") => {
-                    options.all = true
+                    options.all = boolean(name, inline, true)?
                 }
                 "--depth" if options.command == "ls" => {
                     options.depth = Some(
@@ -195,34 +284,68 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                     )
                 }
                 "--preid" if options.command == "version" => options.preid = value,
-                "--no-git-tag-version" if options.command == "version" => options.no_git_tag = true,
-                "--allow-same-version" if options.command == "version" => {
-                    options.allow_same_version = true
+                "--no-git-tag-version" if options.command == "version" => {
+                    options.no_git_tag = boolean(name, inline, true)?
                 }
-                "--latest" if options.command == "update" => options.latest = true,
-                "--plain" if options.command == "outdated" => options.plain = true,
-                "--ignore-scripts" => options.ignore_scripts = true,
-                "--legacy-peer-deps" => options.legacy_peer_deps = Some(true),
-                "--no-legacy-peer-deps" => options.legacy_peer_deps = Some(false),
-                "--strict-peer-deps" => options.strict_peer_deps = true,
-                "--force" | "-f" => options.force = true,
-                "--offline" => options.offline = true,
-                "--global" | "-g" => options.global = true,
-                "--engine-strict" => options.engine_strict = true,
+                "--git-tag-version" if options.command == "version" => {
+                    options.no_git_tag = !boolean(name, inline, true)?
+                }
+                "--allow-same-version" if options.command == "version" => {
+                    options.allow_same_version = boolean(name, inline, true)?
+                }
+                "--latest" if options.command == "update" => {
+                    options.latest = boolean(name, inline, true)?
+                }
+                "--plain" if options.command == "outdated" => {
+                    options.plain = boolean(name, inline, true)?
+                }
+                "--ignore-scripts" => options.ignore_scripts = boolean(name, inline, true)?,
+                "--no-ignore-scripts" => options.ignore_scripts = !boolean(name, inline, true)?,
+                "--legacy-peer-deps" => {
+                    options.legacy_peer_deps = Some(boolean(name, inline, true)?)
+                }
+                "--no-legacy-peer-deps" => {
+                    options.legacy_peer_deps = Some(!boolean(name, inline, true)?)
+                }
+                "--strict-peer-deps" => options.strict_peer_deps = boolean(name, inline, true)?,
+                "--no-strict-peer-deps" => options.strict_peer_deps = !boolean(name, inline, true)?,
+                "--force" | "-f" => options.force = boolean(name, inline, true)?,
+                "--no-force" => options.force = !boolean(name, inline, true)?,
+                "--offline" => options.offline = boolean(name, inline, true)?,
+                "--no-offline" => options.offline = !boolean(name, inline, true)?,
+                "--global" | "-g" => options.global = boolean(name, inline, true)?,
+                "--no-global" => options.global = !boolean(name, inline, true)?,
+                "--engine-strict" => options.engine_strict = boolean(name, inline, true)?,
+                "--no-engine-strict" => options.engine_strict = !boolean(name, inline, true)?,
                 "--engine" => {
                     options.engine = Some(crate::engine::Engine::parse(
                         &value.context("--engine requires a value")?,
                     )?);
                 }
-                "--workspaces" => options.workspaces = true,
+                "--workspaces" => {
+                    let enabled = boolean(name, inline, true)?;
+                    options.workspaces = enabled;
+                    options.no_workspaces = !enabled;
+                }
+                "--no-workspaces" => {
+                    let disabled = boolean(name, inline, true)?;
+                    options.no_workspaces = disabled;
+                    if disabled {
+                        options.workspaces = false;
+                    }
+                }
                 "--workspace" | "-w" => options
                     .workspace
                     .push(value.context("--workspace requires a value")?),
                 "--trust" => options
                     .trust
                     .push(value.context("--trust requires a value")?),
-                "--parallel" if options.command == "run" => options.parallel = true,
-                "--topological" if options.command == "run" => options.topological = true,
+                "--parallel" if options.command == "run" => {
+                    options.parallel = boolean(name, inline, true)?
+                }
+                "--topological" if options.command == "run" => {
+                    options.topological = boolean(name, inline, true)?
+                }
                 "--concurrency" if options.command == "run" => {
                     let count = value
                         .context("--concurrency requires a value")?
@@ -235,20 +358,189 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                     options.parallel = true;
                 }
                 "--audit-level" if options.command == "audit" => options.audit_level = value,
-                "--save-dev" | "-D" => options.save_dev = true,
-                "--save-optional" | "-O" => options.save_optional = true,
-                "--save-exact" | "-E" => options.save_exact = true,
-                "--no-save" => options.no_save = true,
-                "--save" | "-S" => {}
-                "--package-lock-only" => options.lock_only = true,
-                "--omit" => options.omit = value,
-                "--production" => options.production = true,
-                "--if-present" => options.if_present = true,
-                "--yes" | "-y" => options.yes = true,
+                "--save-dev" | "-D" => {
+                    let enabled = boolean(name, inline, true)?;
+                    options.save_dev = enabled;
+                    if enabled {
+                        options.save_prod = false;
+                    }
+                }
+                "--no-save-dev" => options.save_dev = !boolean(name, inline, true)?,
+                "--save-optional" | "-O" => {
+                    let enabled = boolean(name, inline, true)?;
+                    options.save_optional = enabled;
+                    if enabled {
+                        options.save_prod = false;
+                    }
+                }
+                "--no-save-optional" => options.save_optional = !boolean(name, inline, true)?,
+                "--save-prod" | "-P" => {
+                    let enabled = boolean(name, inline, true)?;
+                    options.save_prod = enabled;
+                    if enabled {
+                        options.save_dev = false;
+                        options.save_optional = false;
+                    }
+                }
+                "--save-exact" | "-E" => options.save_exact = boolean(name, inline, true)?,
+                "--no-save-exact" => options.save_exact = !boolean(name, inline, true)?,
+                "--no-save" => options.no_save = boolean(name, inline, true)?,
+                "--save" | "-S" => options.no_save = !boolean(name, inline, true)?,
+                "--package-lock-only" => options.lock_only = boolean(name, inline, true)?,
+                "--no-package-lock-only" => options.lock_only = !boolean(name, inline, true)?,
+                "--omit" => append_types(
+                    &mut options.omit,
+                    &value.context("--omit requires a value")?,
+                    "--omit",
+                )?,
+                "--include" => append_types(
+                    &mut options.include,
+                    &value.context("--include requires a value")?,
+                    "--include",
+                )?,
+                "--only" => match value.as_deref() {
+                    Some("prod" | "production") => {
+                        append_types(&mut options.omit, "dev,optional,peer", "--only")?;
+                    }
+                    Some("dev" | "development") => {
+                        append_types(&mut options.omit, "prod,optional,peer", "--only")?;
+                    }
+                    _ => bail!("--only must be prod or dev"),
+                },
+                "--production" => options.production = boolean(name, inline, true)?,
+                "--no-production" => options.production = !boolean(name, inline, true)?,
+                "--if-present" => options.if_present = boolean(name, inline, true)?,
+                "--yes" | "-y" => options.yes = boolean(name, inline, true)?,
                 "--call" | "-c" => options.call = value,
                 "--package" | "-p" => options
                     .exec_packages
                     .push(value.context("--package requires a value")?),
+                "--loglevel" => options.loglevel = value,
+                "--silent" | "-s" => {
+                    options.loglevel = boolean(name, inline, true)?.then(|| "silent".into());
+                }
+                "--quiet" | "-q" => {
+                    options.loglevel = boolean(name, inline, true)?.then(|| "warn".into());
+                }
+                "--verbose" => {
+                    options.loglevel = boolean(name, inline, true)?.then(|| "verbose".into());
+                }
+                "--color" => options.color = color_value(name, inline)?,
+                "--no-color" => options.color = Some(!boolean(name, inline, true)?),
+                "--audit" | "--no-audit" => {
+                    let enabled = if name == "--audit" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options.config.push(("audit".into(), enabled.to_string()));
+                }
+                "--fund" | "--no-fund" => {
+                    let enabled = if name == "--fund" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options.config.push(("fund".into(), enabled.to_string()));
+                }
+                "--progress" | "--no-progress" => {
+                    let enabled = if name == "--progress" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options
+                        .config
+                        .push(("progress".into(), enabled.to_string()));
+                }
+                "--package-lock" | "--no-package-lock" => {
+                    let enabled = if name == "--package-lock" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options
+                        .config
+                        .push(("package-lock".into(), enabled.to_string()));
+                }
+                "--foreground-scripts" | "--no-foreground-scripts" => {
+                    let enabled = if name == "--foreground-scripts" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options
+                        .config
+                        .push(("foreground-scripts".into(), enabled.to_string()));
+                }
+                "--bin-links" | "--no-bin-links" => {
+                    let enabled = if name == "--bin-links" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options
+                        .config
+                        .push(("bin-links".into(), enabled.to_string()));
+                }
+                "--install-links" | "--no-install-links" => {
+                    let enabled = if name == "--install-links" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options
+                        .config
+                        .push(("install-links".into(), enabled.to_string()));
+                }
+                "--no-optional" => append_types(&mut options.omit, "optional", "--no-optional")?,
+                "--provenance" | "--no-provenance" => {
+                    let enabled = if name == "--provenance" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options
+                        .config
+                        .push(("provenance".into(), enabled.to_string()));
+                }
+                "--prefer-offline" | "--no-prefer-offline" => {
+                    let enabled = if name == "--prefer-offline" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options
+                        .config
+                        .push(("prefer-offline".into(), enabled.to_string()));
+                }
+                "--prefer-online" | "--no-prefer-online" => {
+                    let enabled = if name == "--prefer-online" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options
+                        .config
+                        .push(("prefer-online".into(), enabled.to_string()));
+                }
+                "--update-notifier" | "--no-update-notifier" => {
+                    let enabled = if name == "--update-notifier" {
+                        boolean(name, inline, true)?
+                    } else {
+                        !boolean(name, inline, true)?
+                    };
+                    options
+                        .config
+                        .push(("update-notifier".into(), enabled.to_string()));
+                }
+                "--save-prefix" | "--cache" | "--script-shell" | "--cafile" | "--certfile"
+                | "--keyfile" | "--node-options" => {
+                    let key = name.trim_start_matches("--");
+                    options
+                        .config
+                        .push((key.into(), value.context("option requires a value")?));
+                }
                 _ => bail!("unknown option: {name}"),
             }
         } else if options.command.is_empty() {
@@ -311,6 +603,17 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
         .is_some_and(|v| !matches!(v, "public" | "restricted"))
     {
         bail!("--access must be public or restricted");
+    }
+    if let Some(level) = options.loglevel.as_deref()
+        && !matches!(
+            level,
+            "silent" | "error" | "warn" | "notice" | "http" | "info" | "verbose" | "silly"
+        )
+    {
+        bail!("--loglevel must be silent, error, warn, notice, http, info, verbose or silly");
+    }
+    if options.no_workspaces && !options.workspace.is_empty() {
+        bail!("--no-workspaces cannot be combined with --workspace");
     }
     if options
         .node_linker
@@ -395,9 +698,11 @@ mod tests {
         assert_eq!(o.command, "exec");
         assert_eq!(o.exec_packages, ["foo"]);
         assert_eq!(o.passthrough, ["foo", "--help"]);
+        let o = options(&["install", "--prefix", "project"]);
+        assert_eq!(o.prefix.as_deref(), Some(std::path::Path::new("project")));
         assert!(
             parse(
-                ["install", "--prefix", "project"]
+                ["install", "--definitely-unknown"]
                     .into_iter()
                     .map(str::to_owned)
             )
@@ -412,8 +717,23 @@ mod tests {
             ("add", "install"),
             ("remove", "uninstall"),
             ("rm", "uninstall"),
+            ("un", "uninstall"),
+            ("r", "uninstall"),
             ("x", "exec"),
             ("why", "explain"),
+            ("in", "install"),
+            ("inst", "install"),
+            ("up", "update"),
+            ("u", "update"),
+            ("rb", "rebuild"),
+            ("list", "ls"),
+            ("info", "view"),
+            ("show", "view"),
+            ("v", "view"),
+            ("run-script", "run"),
+            ("ic", "ci"),
+            ("clean-install", "ci"),
+            ("dist-tags", "dist-tag"),
         ] {
             let args = if alias == "why" {
                 vec![alias, "react"]
@@ -425,6 +745,22 @@ mod tests {
         let o = options(&["init", "-y"]);
         assert_eq!(o.command, "init");
         assert!(o.yes);
+    }
+
+    #[test]
+    fn version_short_flag_is_supported_without_confusing_view_alias() {
+        for flag in ["--version", "-V", "-v"] {
+            assert!(
+                parse([flag.to_owned()].into_iter()).unwrap().is_none(),
+                "{flag}"
+            );
+        }
+        assert_eq!(options(&["v", "app"]).command, "view");
+        assert!(
+            parse(["-v".to_owned(), "view".to_owned(), "app".to_owned()])
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -527,6 +863,127 @@ mod tests {
             assert_eq!(o.arguments, ["vite"]);
             assert_eq!(o.passthrough, ["my-app", "--template", "react"]);
         }
+    }
+
+    #[test]
+    fn npm_boolean_values_negations_and_compat_flags_parse() {
+        let o = options(&[
+            "install",
+            "--ignore-scripts=false",
+            "--production=true",
+            "--no-save",
+            "--no-audit",
+            "--no-fund",
+            "--no-progress",
+            "--package-lock=false",
+            "--foreground-scripts=false",
+            "--bin-links=true",
+            "--install-links=false",
+            "--silent",
+        ]);
+        assert!(!o.ignore_scripts);
+        assert!(o.production);
+        assert!(o.no_save);
+        assert_eq!(o.loglevel.as_deref(), Some("silent"));
+        for (key, value) in [
+            ("audit", "false"),
+            ("fund", "false"),
+            ("progress", "false"),
+            ("package-lock", "false"),
+            ("foreground-scripts", "false"),
+            ("bin-links", "true"),
+            ("install-links", "false"),
+        ] {
+            assert!(
+                o.config.contains(&(key.to_owned(), value.to_owned())),
+                "{key}={value}"
+            );
+        }
+        let o = options(&["install", "--no-ignore-scripts", "--production=false"]);
+        assert!(!o.ignore_scripts && !o.production);
+        let o = options(&["install", "--ignore-scripts=true", "--no-audit=false"]);
+        assert!(o.ignore_scripts);
+        assert!(o.config.contains(&("audit".into(), "true".into())));
+        let o = options(&[
+            "install",
+            "--no-optional",
+            "--no-provenance",
+            "--prefer-offline",
+            "--no-update-notifier",
+        ]);
+        assert_eq!(o.omit.as_deref(), Some("optional"));
+        for (key, value) in [
+            ("provenance", "false"),
+            ("prefer-offline", "true"),
+            ("update-notifier", "false"),
+        ] {
+            assert!(
+                o.config.contains(&(key.to_owned(), value.to_owned())),
+                "{key}={value}"
+            );
+        }
+    }
+
+    #[test]
+    fn npm_dependency_types_save_modes_and_strategies_parse() {
+        let o = options(&[
+            "install",
+            "app",
+            "--omit=dev",
+            "--omit",
+            "optional",
+            "--include=dev",
+            "--only=prod",
+            "--save-prefix=~",
+            "--save-prod",
+            "-P",
+        ]);
+        assert_eq!(o.omit.as_deref(), Some("dev,optional,dev,optional,peer"));
+        assert_eq!(o.include.as_deref(), Some("dev"));
+        assert!(o.save_prod && !o.save_dev && !o.save_optional);
+        assert!(
+            o.config
+                .iter()
+                .any(|(key, value)| key == "save-prefix" && value == "~")
+        );
+        let o = options(&["install", "--install-strategy=nested"]);
+        assert_eq!(o.node_linker.as_deref(), Some("isolated"));
+        let o = options(&["install", "--install-strategy", "hoisted"]);
+        assert_eq!(o.node_linker.as_deref(), Some("hoisted"));
+        assert!(parse(["install", "--omit=unknown"].into_iter().map(str::to_owned)).is_err());
+    }
+
+    #[test]
+    fn npm_color_loglevel_and_scoped_config_flags_parse() {
+        let o = options(&["view", "app", "--color=never", "--loglevel=error"]);
+        assert_eq!(o.color, Some(false));
+        assert_eq!(o.loglevel.as_deref(), Some("error"));
+        let o = options(&["--no-color", "view", "app"]);
+        assert_eq!(o.color, Some(false));
+        let o = options(&["--color", "view", "app"]);
+        assert_eq!(o.color, Some(true));
+        let o = options(&[
+            "view",
+            "app",
+            "--@team:registry=https://team.example/",
+            "--//registry.example/:_authToken=secret",
+        ]);
+        assert!(
+            o.config
+                .contains(&("@team:registry".into(), "https://team.example/".into()))
+        );
+        assert!(
+            o.config
+                .contains(&("//registry.example/:_authToken".into(), "secret".into()))
+        );
+        assert!(
+            parse(
+                ["view", "app", "--color=sometimes"]
+                    .into_iter()
+                    .map(str::to_owned)
+            )
+            .is_err()
+        );
     }
 
     #[test]

@@ -469,3 +469,40 @@ fn malformed_json_reports_the_file_and_original_cause() {
         assert!(!f.root.join("node_modules").exists());
     }
 }
+
+#[test]
+fn silent_loglevel_and_color_flags_control_footer_and_ansi() {
+    let f = Fixture::new();
+    f.single("app", "");
+    f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
+    let output = f
+        .command()
+        .args(["install", "--ignore-scripts", "--silent"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!stderr.contains("tnpm v"), "{stderr}");
+    assert!(!stderr.contains("Resolving"), "{stderr}");
+    let colored = f
+        .command()
+        .args(["install", "--ignore-scripts", "--color=always"])
+        .output()
+        .unwrap();
+    assert!(colored.status.success());
+    assert!(String::from_utf8(colored.stdout).unwrap().contains('\x1b'));
+    let plain = f
+        .command()
+        .args(["install", "--ignore-scripts", "--color=never"])
+        .output()
+        .unwrap();
+    assert!(plain.status.success());
+    assert!(!String::from_utf8(plain.stdout).unwrap().contains('\x1b'));
+    let quiet = f
+        .command()
+        .args(["install", "--ignore-scripts", "--quiet"])
+        .output()
+        .unwrap();
+    assert!(quiet.status.success());
+    assert!(!String::from_utf8(quiet.stderr).unwrap().contains("tnpm v"));
+}

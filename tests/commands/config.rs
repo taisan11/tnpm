@@ -174,3 +174,61 @@ fn missing_auth_environment_variables_fail_without_sending_requests_or_secrets()
     );
     assert!(f.requests.lock().unwrap().is_empty());
 }
+
+#[test]
+fn npm_compat_flags_set_config_auth_and_suppress_footer() {
+    let f = Fixture::new();
+    f.single("app", "");
+    let host = f.url.strip_prefix("http://").unwrap();
+    let token = format!("--//{host}:_authToken=cli-token");
+    let scoped = "--@team:registry=https://team.example/";
+    let output = f
+        .command()
+        .args([
+            "view",
+            "app",
+            "version",
+            "--json",
+            "--loglevel=error",
+            "--color=never",
+            "--no-audit",
+            "--no-fund",
+            "--no-progress",
+            "--package-lock=false",
+            "--save-prefix=~",
+            &token,
+            scoped,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "\"1.0.0\"\n");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!stderr.contains("tnpm v"), "{stderr}");
+    assert!(
+        f.authorizations
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, auth)| auth.as_deref() == Some("Bearer cli-token"))
+    );
+    assert_eq!(f.ok(&["get", "audit", "--no-audit"]), "false\n");
+    assert_eq!(f.ok(&["get", "fund", "--no-fund"]), "false\n");
+    assert_eq!(f.ok(&["get", "progress", "--no-progress"]), "false\n");
+    assert_eq!(
+        f.ok(&["get", "package-lock", "--package-lock=false"]),
+        "false\n"
+    );
+    assert_eq!(f.ok(&["get", "save-prefix", "--save-prefix=~"]), "~\n");
+    assert_eq!(
+        f.ok(&["get", "@team:registry", scoped]),
+        "https://team.example/\n"
+    );
+    let json = f.ok(&["get", "--json", "--no-audit"]);
+    assert!(json.contains("\"audit\": false"), "{json}");
+    assert!(!json.contains("cli-token"), "{json}");
+}

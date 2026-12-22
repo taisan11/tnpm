@@ -637,3 +637,34 @@ fn git_branch_is_pinned_until_update_and_semver_tags_are_supported() {
         "second"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn global_cli_prefix_selects_install_location() {
+    let f = Fixture::new();
+    f.single("tool", r#", "bin":{"my-tool":"bin/cli.sh"}"#);
+    f.ok(&[
+        "install",
+        "-g",
+        "--prefix",
+        "custom-prefix",
+        "tool",
+        "--ignore-scripts",
+    ]);
+    assert!(
+        f.root
+            .join("custom-prefix/lib/node_modules/tool/package.json")
+            .is_file()
+    );
+    assert!(f.root.join("custom-prefix/bin/my-tool").is_file());
+    assert!(!f.root.join("home/.local/lib").exists());
+    f.ok(&[
+        "uninstall",
+        "-g",
+        "--prefix",
+        "custom-prefix",
+        "tool",
+        "--ignore-scripts",
+    ]);
+    assert!(!f.root.join("custom-prefix/bin/my-tool").exists());
+}

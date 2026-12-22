@@ -318,6 +318,11 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
                 }
             }
         } else if options.command == "install" && !options.arguments.is_empty() {
+            let save_prefix = if options.save_exact || config.enabled("save-exact") {
+                ""
+            } else {
+                config.get("save-prefix").unwrap_or("^")
+            };
             let values: Vec<_> = stream::iter(options.arguments.iter().map(|spec| async {
                 let (owned_name, owned_selector) = install_spec(&ctx, spec).await?;
                 let name = owned_name.as_str();
@@ -355,7 +360,7 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
                     let range = if options.save_exact {
                         version.to_owned()
                     } else if parsed.range == "latest" {
-                        format!("^{version}")
+                        format!("{}{version}", save_prefix)
                     } else {
                         parsed.range.to_owned()
                     };
@@ -372,12 +377,14 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
                 } else {
                     selector
                         .filter(|s| semver::satisfies(version, s).is_some())
-                        .unwrap_or_else(|| format!("^{version}"))
+                        .unwrap_or_else(|| format!("{save_prefix}{version}"))
                 };
                 let field = if options.save_optional {
                     "optionalDependencies"
                 } else if options.save_dev {
                     "devDependencies"
+                } else if options.save_prod {
+                    "dependencies"
                 } else {
                     ["dependencies", "devDependencies", "optionalDependencies"]
                         .into_iter()

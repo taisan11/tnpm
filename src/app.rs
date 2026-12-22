@@ -1,12 +1,10 @@
 //! Application setup and command dispatch; process exit handling stays in main.
-use crate::{cli, commands, config, install};
+use crate::{cli::Options, commands, config, install};
 use anyhow::{Context, Result, bail};
+use std::path::{Path, PathBuf};
 
-pub fn run() -> Result<()> {
+pub fn run(mut options: Options) -> Result<()> {
     let mut profile = crate::profile::Profile::new("application");
-    let Some(mut options) = cli::parse(arguments()?)? else {
-        return Ok(());
-    };
     profile.mark("arguments_ms");
     if options.global {
         return crate::global::run(&options);
@@ -23,12 +21,19 @@ pub fn run() -> Result<()> {
     }
     let cwd = std::env::current_dir().context("could not determine current directory")?;
     let mut root = if options.command == "init" {
-        options
-            .arguments
-            .first()
-            .map_or_else(|| cwd.clone(), |path| cwd.join(path))
+        options.arguments.first().map_or_else(
+            || {
+                options
+                    .prefix
+                    .as_deref()
+                    .map_or_else(|| cwd.clone(), |path| resolve(&cwd, path))
+            },
+            |path| cwd.join(path),
+        )
     } else if options.command == "create" {
         cwd.clone()
+    } else if let Some(prefix) = &options.prefix {
+        resolve(&cwd, prefix)
     } else {
         config::project_root(&cwd)
     };
@@ -46,10 +51,11 @@ pub fn run() -> Result<()> {
             | "dist-tag"
     ) {
         if let Some(workspace_root) = crate::workspaces::root(&root)? {
-            if (options.command == "run"
-                || options.command == "uninstall"
-                || (options.command == "install" && !options.arguments.is_empty())
-                || (options.command == "update" && options.latest))
+            if !options.no_workspaces
+                && (options.command == "run"
+                    || options.command == "uninstall"
+                    || (options.command == "install" && !options.arguments.is_empty())
+                    || (options.command == "update" && options.latest))
                 && options.workspace.is_empty()
                 && !options.workspaces
             {
@@ -61,7 +67,7 @@ pub fn run() -> Result<()> {
             }
             root = workspace_root;
         }
-        if options.workspaces || !options.workspace.is_empty() {
+        if !options.no_workspaces && (options.workspaces || !options.workspace.is_empty()) {
             let data = crate::manifest::read(&root)?.context("workspaces require package.json")?;
             let workspaces = crate::workspaces::discover(&root, &data)?;
             let selected = crate::workspaces::selected(&workspaces, &options.workspace)?;
@@ -135,13 +141,10 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
         .build()?)
 }
 
-fn arguments() -> Result<Vec<String>> {
-    std::env::args_os()
-        .skip(1)
-        .map(|argument| {
-            argument
-                .into_string()
-                .map_err(|_| anyhow::anyhow!("command line contains a non-UTF-8 argument"))
-        })
-        .collect()
+fn resolve(cwd: &Path, path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_owned()
+    } else {
+        cwd.join(path)
+    }
 }

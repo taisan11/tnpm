@@ -603,3 +603,80 @@ fn obsolete_native_lock_encodings_are_rejected() {
         assert!(f.root.join("node_modules/sentinel").exists());
     }
 }
+
+#[test]
+fn cli_prefix_and_npm_compat_save_omit_flags_work() {
+    let f = Fixture::new();
+    f.single("app", "");
+    f.file("project/package.json", r#"{"dependencies":{"app":"1"}}"#);
+    let output = f
+        .command()
+        .args([
+            "install",
+            "--prefix",
+            "project",
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund",
+            "--no-progress",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        f.root
+            .join("project/node_modules/app/package.json")
+            .is_file()
+    );
+    assert!(f.root.join("project/tnpm-lock.json").is_file());
+    assert!(!f.root.join("node_modules").exists());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!stderr.contains("Resolving"), "{stderr}");
+
+    f.file("package.json", "{}");
+    f.single("dep", "");
+    f.ok(&["install", "dep", "--save-prefix=~", "--ignore-scripts"]);
+    let manifest = fs::read_to_string(f.root.join("package.json")).unwrap();
+    assert!(manifest.contains("\"dep\": \"~1.0.0\""), "{manifest}");
+    f.ok(&["install", "dep", "-D", "--ignore-scripts"]);
+    let manifest = fs::read_to_string(f.root.join("package.json")).unwrap();
+    assert!(manifest.contains("\"devDependencies\""), "{manifest}");
+    assert!(manifest.contains("\"dep\""), "{manifest}");
+    f.ok(&["install", "dep", "-P", "--ignore-scripts"]);
+    let manifest = fs::read_to_string(f.root.join("package.json")).unwrap();
+    assert!(
+        manifest.contains("\"dependencies\": {\n    \"dep\""),
+        "{manifest}"
+    );
+    assert!(manifest.contains("\"devDependencies\": {}"), "{manifest}");
+
+    f.single("prod", "");
+    f.single("dev", "");
+    f.single("optional", "");
+    f.file(
+        "package.json",
+        r#"{"dependencies":{"prod":"1"},"devDependencies":{"dev":"1"},"optionalDependencies":{"optional":"1"}}"#,
+    );
+    f.ok(&[
+        "install",
+        "--ignore-scripts",
+        "--omit=dev",
+        "--omit=optional",
+        "--include=dev",
+    ]);
+    assert!(f.root.join("node_modules/prod/package.json").is_file());
+    assert!(f.root.join("node_modules/dev/package.json").is_file());
+    assert!(!f.root.join("node_modules/optional").exists());
+    f.ok(&["ci", "--ignore-scripts", "--only=prod"]);
+    assert!(f.root.join("node_modules/prod/package.json").is_file());
+    assert!(!f.root.join("node_modules/dev").exists());
+    assert!(!f.root.join("node_modules/optional").exists());
+    f.ok(&["install", "--ignore-scripts", "--only=dev"]);
+    assert!(f.root.join("node_modules/dev/package.json").is_file());
+    assert!(!f.root.join("node_modules/prod").exists());
+    assert!(!f.root.join("node_modules/optional").exists());
+}

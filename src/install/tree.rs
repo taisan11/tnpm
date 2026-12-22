@@ -454,6 +454,84 @@ fn predicts_dependency_hook(ctx: &Context<'_>, trust: &super::trust::Trust, entr
     flag(entry, "hasInstallScript") || entry.get("tnpmSpec").is_some()
 }
 
+struct HookTask {
+    path: String,
+    directory: PathBuf,
+    data: Value,
+    fingerprint: Value,
+    is_workspace: bool,
+    optional: bool,
+    tnpm_spec: bool,
+}
+
+fn run_dependency_hooks(
+    directory: &Path,
+    data: &Value,
+    tnpm_spec: bool,
+    engine: crate::engine::Engine,
+) -> Result<()> {
+    for event in ["preinstall", "install", "postinstall", "prepare"] {
+        if event == "prepare" && !tnpm_spec {
+            continue;
+        }
+        let native = event == "install" && scripts::implicit_native(directory, data);
+        if data.get("scripts").and_then(|s| s.str(event)).is_none() && !native {
+            continue;
+        }
+        if native {
+            scripts::native_build(directory, data, scripts::OutputMode::QuietOnSuccess, engine)?;
+        } else {
+            scripts::lifecycle_with_mode(
+                directory,
+                data,
+                event,
+                scripts::OutputMode::QuietOnSuccess,
+                engine,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_hook_result(
+    ctx: &Context<'_>,
+    root: &Path,
+    lock: &Lockfile,
+    manifest: &Value,
+    selected: &mut BTreeSet<String>,
+    builds: &mut BTreeMap<String, Value>,
+    task: &HookTask,
+    result: Result<()>,
+) -> Result<()> {
+    match result {
+        Ok(()) => {
+            if selected.contains(&task.path) {
+                builds.insert(task.path.clone(), task.fingerprint.clone());
+            }
+            Ok(())
+        }
+        Err(error) => {
+            if !task.optional {
+                return Err(error);
+            }
+            crate::util::style::progress::message(format_args!(
+                "tnpm: skipped optional {}: {error:#}",
+                task.path
+            ));
+            selected.remove(&task.path);
+            let previous = selected.clone();
+            retain_reachable(lock, manifest, selected)?;
+            remove_path(&task.directory)?;
+            for removed in previous.difference(selected) {
+                remove_path(&root.join(removed))?;
+            }
+            link_bins(ctx, root, selected, lock)?;
+            Ok(())
+        }
+    }
+}
+
 pub(super) async fn materialize(
     ctx: &Context<'_>,
     root: &Path,
@@ -752,62 +830,127 @@ pub(super) async fn materialize(
             // Nested dependencies first; all binaries already exist before any lifecycle hook.
             let mut order: Vec<_> = selected.iter().cloned().collect();
             order.sort_by_cached_key(|p| std::cmp::Reverse(p.matches("node_modules/").count()));
+            let mut groups: BTreeMap<usize, Vec<HookTask>> = BTreeMap::new();
             for path in &order {
                 if !selected.contains(path) {
                     continue;
                 }
                 let directory = root.join(path);
+                let entry = &lock.packages[path];
+                // Lock metadata predicts hooks; only read manifests for entries that can
+                // possibly have one (scripts, source prepare, workspaces, implicit gyp).
+                if !flag(entry, "hasInstallScript")
+                    && entry.str("tnpmSpec").is_none()
+                    && !flag(entry, "link")
+                    && !directory.join("binding.gyp").is_file()
+                {
+                    continue;
+                }
                 if let Some(data) = manifest::read(&directory)? {
-                    if !super::trust::Trust::has_scripts(&directory, &data, &lock.packages[path]) {
+                    if !super::trust::Trust::has_scripts(&directory, &data, entry) {
                         continue;
                     }
-                    if !trust.allows(&lock.packages[path], &data) {
+                    if !trust.allows(entry, &data) {
                         super::trust::Trust::warn(path, &data);
                         builds.remove(path);
                         continue;
                     }
-                    let fingerprint =
-                        build_fingerprint(ctx, &lock.packages[path], &data, &directory);
+                    let fingerprint = build_fingerprint(ctx, entry, &data, &directory);
                     if !changed.contains(path) && builds.get(path) == Some(&fingerprint) {
                         continue;
                     }
-                    // A trusted hook can write anywhere under the tree, so packages
-                    // still sharing inodes with the cache must be detached first.
-                    if !detached {
-                        detach_graph(ctx, root, lock)?;
-                        detached = true;
-                    }
-                    let is_workspace = flag(&lock.packages[path], "link");
-                    for event in ["preinstall", "install", "postinstall", "prepare"] {
-                        if event == "prepare" && lock.packages[path].str("tnpmSpec").is_none() {
-                            continue;
-                        }
-                        let result = if is_workspace {
-                            ctx.lifecycle(&directory, &data, event)
-                        } else {
-                            ctx.dependency_lifecycle(&directory, &data, event)
-                        };
-                        if let Err(error) = result {
-                            if !flag(&lock.packages[path], "optional") {
-                                return Err(error);
+                    groups
+                        .entry(path.matches("node_modules/").count())
+                        .or_default()
+                        .push(HookTask {
+                            path: path.clone(),
+                            directory,
+                            data,
+                            fingerprint,
+                            is_workspace: flag(entry, "link"),
+                            optional: flag(entry, "optional"),
+                            tnpm_spec: entry.str("tnpmSpec").is_some(),
+                        });
+                }
+            }
+            // A trusted hook can write anywhere under the tree, so packages
+            // still sharing inodes with the cache must be detached first.
+            if !detached && groups.values().any(|tasks| !tasks.is_empty()) {
+                detach_graph(ctx, root, lock)?;
+                detached = true;
+            }
+            let concurrency = std::thread::available_parallelism()
+                .map_or(4, std::num::NonZeroUsize::get)
+                .min(8);
+            // Deeper packages first, preserving the sequential order within each depth.
+            for tasks in groups.into_values().rev() {
+                if tasks.len() == 1 || tasks.iter().any(|task| task.is_workspace) {
+                    for task in tasks {
+                        let mut result = Ok(());
+                        for event in ["preinstall", "install", "postinstall", "prepare"] {
+                            if event == "prepare" && !task.tnpm_spec {
+                                continue;
                             }
-                            crate::util::style::progress::message(format_args!(
-                                "tnpm: skipped optional {path}: {error:#}"
-                            ));
-                            selected.remove(path);
-                            let previous = selected.clone();
-                            retain_reachable(lock, manifest, &mut selected)?;
-                            remove_path(&directory)?;
-                            for removed in previous.difference(&selected) {
-                                remove_path(&root.join(removed))?;
+                            let outcome = if task.is_workspace {
+                                ctx.lifecycle(&task.directory, &task.data, event)
+                            } else {
+                                ctx.dependency_lifecycle(&task.directory, &task.data, event)
+                            };
+                            if let Err(error) = outcome {
+                                result = Err(error);
+                                break;
                             }
-                            link_bins(ctx, root, &selected, lock)?;
-                            break;
                         }
+                        apply_hook_result(
+                            ctx,
+                            root,
+                            lock,
+                            manifest,
+                            &mut selected,
+                            &mut builds,
+                            &task,
+                            result,
+                        )?;
                     }
-                    if selected.contains(path) {
-                        builds.insert(path.clone(), fingerprint);
-                    }
+                    continue;
+                }
+                let engine = ctx.engine;
+                let mut results = Vec::with_capacity(tasks.len());
+                for chunk in tasks.chunks(concurrency) {
+                    let chunk_results = std::thread::scope(|scope| {
+                        let handles: Vec<_> = chunk
+                            .iter()
+                            .map(|task| {
+                                let directory = &task.directory;
+                                let data = &task.data;
+                                let tnpm_spec = task.tnpm_spec;
+                                scope.spawn(move || {
+                                    run_dependency_hooks(directory, data, tnpm_spec, engine)
+                                })
+                            })
+                            .collect();
+                        handles
+                            .into_iter()
+                            .map(|handle| {
+                                handle.join().unwrap_or_else(|_| {
+                                    Err(anyhow::anyhow!("dependency script runner panicked"))
+                                })
+                            })
+                            .collect::<Vec<_>>()
+                    });
+                    results.extend(chunk_results);
+                }
+                for (task, result) in tasks.into_iter().zip(results) {
+                    apply_hook_result(
+                        ctx,
+                        root,
+                        lock,
+                        manifest,
+                        &mut selected,
+                        &mut builds,
+                        &task,
+                        result,
+                    )?;
                 }
             }
             if !detached && root_runs_postinstall_hooks(root, manifest) {

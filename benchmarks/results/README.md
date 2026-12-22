@@ -18,7 +18,9 @@
 | 対象 | レポート | 生データ |
 | --- | --- | --- |
 | npm / tnpm / Bun のローカル CLI 比較 | [with-bun.md](with-bun.md) | [with-bun.json](with-bun.json) |
-| Cloudflare Workers テンプレート install | [install-cloudflare-workers.md](install-cloudflare-workers.md) | [install-cloudflare-workers.json](install-cloudflare-workers.json) |
+| Cloudflare Workers テンプレート install（最適化後） | [install-tnpm-bun-scripts-optimized.md](install-tnpm-bun-scripts-optimized.md) | [install-tnpm-bun-scripts-optimized.json](install-tnpm-bun-scripts-optimized.json) |
+| Cloudflare Workers テンプレート install（スクリプト既定方針） | [install-tnpm-bun-scripts.md](install-tnpm-bun-scripts.md) | [install-tnpm-bun-scripts.json](install-tnpm-bun-scripts.json) |
+| Cloudflare Workers テンプレート install（旧・スクリプト無効） | [install-cloudflare-workers.md](install-cloudflare-workers.md) | [install-cloudflare-workers.json](install-cloudflare-workers.json) |
 | 公開 npm の Hono メタデータ取得 | [live-hono.md](live-hono.md) | [live-hono.json](live-hono.json) |
 | 初期の npm / tnpm 比較 | [latest.md](latest.md) | [latest.json](latest.json) |
 

@@ -2,7 +2,10 @@
 use super::context::Context;
 use crate::{engine::Engine, json::Value, semver};
 use anyhow::{Result, bail};
-use std::process::Command;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn accepts(data: Option<&Value>, current: &str) -> bool {
     let values = match data {
@@ -72,29 +75,105 @@ pub(super) fn engines(ctx: &Context<'_>, data: &Value, label: &str) -> Result<()
     Ok(())
 }
 
-pub(super) fn node_version(engine: Engine) -> Option<String> {
+pub(super) fn node_version(engine: Engine, cache: Option<&Path>) -> Option<String> {
     match engine {
-        Engine::Node => version(Command::new("node").arg("--version")),
-        Engine::Bun => version(Command::new(Engine::bun_path().ok()?).args([
-            "--no-install",
-            "-p",
-            "process.versions.node",
-        ])),
+        Engine::Node => {
+            let executable = find_node()?;
+            query_version("node", &executable, &["--version"], cache)
+        }
+        Engine::Bun => {
+            let executable = Engine::bun_path().ok()?;
+            query_version(
+                "bun-node",
+                &executable,
+                &["--no-install", "-p", "process.versions.node"],
+                cache,
+            )
+        }
     }
 }
 
-pub(super) fn bun_version() -> Option<String> {
-    version(Command::new(Engine::bun_path().ok()?).arg("--version"))
+pub(super) fn bun_version(cache: Option<&Path>) -> Option<String> {
+    let executable = Engine::bun_path().ok()?;
+    query_version("bun", &executable, &["--version"], cache)
 }
 
-fn version(command: &mut Command) -> Option<String> {
-    let out = command.output().ok()?;
-    out.status.success().then(|| {
-        String::from_utf8_lossy(&out.stdout)
-            .trim()
-            .trim_start_matches('v')
-            .to_owned()
-    })
+fn find_node() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "node.exe" } else { "node" };
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|path| path.join(name))
+        .find(|path| {
+            let Ok(metadata) = path.metadata() else {
+                return false;
+            };
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if metadata.permissions().mode() & 0o111 == 0 {
+                    return false;
+                }
+            }
+            metadata.is_file()
+        })
+        .and_then(|path| path.canonicalize().ok())
+}
+
+fn tool_fingerprint(path: &Path) -> Option<(String, String, String)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    let modified = metadata
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((
+        path.to_str()?.to_owned(),
+        metadata.len().to_string(),
+        modified.to_string(),
+    ))
+}
+
+fn query_version(
+    key: &str,
+    executable: &Path,
+    args: &[&str],
+    cache: Option<&Path>,
+) -> Option<String> {
+    let fingerprint = tool_fingerprint(executable);
+    if let (Some((path, length, modified)), Some(cache)) = (&fingerprint, cache) {
+        let file = cache.join(format!("{key}.json"));
+        if let Ok(text) = std::fs::read_to_string(file)
+            && let Ok(value) = crate::json::Value::parse(&text)
+            && value.str("path") == Some(path.as_str())
+            && value.str("length") == Some(length.as_str())
+            && value.str("modified") == Some(modified.as_str())
+            && let Some(version) = value.str("version")
+        {
+            return Some(version.to_owned());
+        }
+    }
+    let output = Command::new(executable).args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let version = String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .trim_start_matches('v')
+        .to_owned();
+    if let (Some((path, length, modified)), Some(cache)) = (fingerprint, cache)
+        && std::fs::create_dir_all(cache).is_ok()
+    {
+        let mut value = crate::json::Value::object();
+        value.set("path", crate::json::Value::from(path.as_str()));
+        value.set("length", crate::json::Value::from(length.as_str()));
+        value.set("modified", crate::json::Value::from(modified.as_str()));
+        value.set("version", crate::json::Value::from(version.as_str()));
+        let _ = std::fs::write(
+            cache.join(format!("{key}.json")),
+            format!("{}\n", value.pretty()),
+        );
+    }
+    Some(version)
 }
 
 #[cfg(test)]
