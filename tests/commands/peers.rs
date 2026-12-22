@@ -260,6 +260,28 @@ fn optional_peer_is_checked_when_present_even_if_installed_later() {
 }
 
 #[test]
+fn transitive_dependency_is_nested_instead_of_activating_incompatible_optional_peer() {
+    let f = peer_fixture();
+    f.single(
+        "vite",
+        r#", "peerDependencies":{"esbuild":"^2"},"peerDependenciesMeta":{"esbuild":{"optional":true}}"#,
+    );
+    f.single("cli", r#", "dependencies":{"esbuild":"^1"}"#);
+    f.releases("esbuild", "1.0.0", &[("1.0.0", "")]);
+    f.file("package.json", r#"{"dependencies":{"vite":"1","cli":"1"}}"#);
+    let output = f.invoke(&["install", "--ignore-scripts"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("overriding peer dependency"), "{stderr}");
+    assert!(!f.root.join("node_modules/esbuild").exists());
+    assert!(
+        f.root
+            .join("node_modules/cli/node_modules/esbuild/package.json")
+            .is_file()
+    );
+}
+
+#[test]
 fn independent_peer_sets_are_nested_together_not_under_the_consumer() {
     let f = peer_fixture();
     f.single("a", r#", "dependencies":{"host":"1","plugin-one":"1"}"#);

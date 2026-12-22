@@ -189,6 +189,7 @@ struct Counts {
 pub struct Progress {
     enabled: bool,
     phases: RefCell<BTreeMap<Phase, Counts>>,
+    details: RefCell<BTreeMap<Phase, String>>,
 }
 
 impl Progress {
@@ -196,7 +197,12 @@ impl Progress {
         Self {
             enabled,
             phases: RefCell::new(BTreeMap::new()),
+            details: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    pub fn interactive(&self) -> bool {
+        self.enabled && interactive_columns().is_some()
     }
 
     pub fn start(&self, phase: Phase, package: &str) {
@@ -232,24 +238,50 @@ impl Progress {
         }
     }
 
+    pub fn detail(&self, phase: Phase, detail: impl Into<String>) {
+        if !self.enabled {
+            return;
+        }
+        let detail = detail.into();
+        {
+            let mut details = self.details.borrow_mut();
+            if details.get(&phase) == Some(&detail) {
+                return;
+            }
+            details.insert(phase, detail);
+        }
+        self.show(phase);
+    }
+
     pub fn show(&self, phase: Phase) {
         if !self.enabled {
             return;
         }
+        let line = self.line(phase);
+        let columns = interactive_columns();
+        let mut renderer = RENDERER.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = renderer.render(&mut io::stderr().lock(), &line, columns);
+    }
+
+    fn line(&self, phase: Phase) -> String {
         let phases = self.phases.borrow();
         let (done, total) = phases
             .get(&phase)
             .map(|p| (p.finished.len(), p.discovered.len()))
             .unwrap_or_default();
         let label = phase.label();
-        let line = if total == 0 {
+        let mut line = if total == 0 {
             label.to_owned()
         } else {
             format!("{label} [{done}/{total}]")
         };
-        let columns = interactive_columns();
-        let mut renderer = RENDERER.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = renderer.render(&mut io::stderr().lock(), &line, columns);
+        if let Some(detail) = self.details.borrow().get(&phase)
+            && !detail.is_empty()
+        {
+            line.push(' ');
+            line.push_str(detail);
+        }
+        line
     }
 }
 
@@ -283,6 +315,17 @@ mod tests {
         let phases = p.phases.borrow();
         assert_eq!(phases[&Phase::Resolving].discovered.len(), 2);
         assert_eq!(phases[&Phase::Resolving].finished.len(), 1);
+    }
+
+    #[test]
+    fn phase_details_extend_the_phase_line() {
+        let p = Progress::new(true);
+        p.details
+            .borrow_mut()
+            .insert(Phase::Downloading, "1 B / 2 B (50%)".into());
+        assert_eq!(p.line(Phase::Downloading), "Downloading 1 B / 2 B (50%)");
+        p.start(Phase::Resolving, "a");
+        assert_eq!(p.line(Phase::Resolving), "Resolving [0/1]");
     }
 
     #[test]

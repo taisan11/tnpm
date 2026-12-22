@@ -109,30 +109,40 @@ fn declared_spec<'a>(data: &'a Value, name: &str, root: bool) -> Option<&'a str>
     spec
 }
 
-fn index_package(
-    lock: &Lockfile,
-    dependents: &mut FxHashMap<String, FxHashSet<String>>,
-    path: &str,
-) {
+#[derive(Default)]
+struct Dependents {
+    normal: FxHashMap<String, FxHashSet<String>>,
+    peer: FxHashMap<String, FxHashSet<String>>,
+}
+
+fn index_package(lock: &Lockfile, dependents: &mut Dependents, path: &str) {
     let Some(data) = lock.packages.get(path) else {
         return;
     };
-    for dep in lockfile::dependencies(data, path.is_empty())
-        .into_iter()
-        .filter(|dep| !dep.peer)
-    {
-        dependents
-            .entry(dep.name)
-            .or_default()
-            .insert(path.to_owned());
+    for dep in lockfile::dependencies(data, path.is_empty()) {
+        let map = if dep.peer {
+            &mut dependents.peer
+        } else {
+            &mut dependents.normal
+        };
+        map.entry(dep.name).or_default().insert(path.to_owned());
+    }
+}
+
+fn peer_resolution(lock: &Lockfile, from: &str, name: &str) -> Option<String> {
+    if from.is_empty() {
+        lock.resolve("", name)
+    } else {
+        lock.resolve(lockfile::parent(from), name)
     }
 }
 
 // A hoisted package must not shadow a previously satisfied dependency with an
-// incompatible version. Only packages below the candidate's parent can see it.
+// incompatible version or activate an incompatible peer. Only packages below
+// the candidate's parent can see it.
 fn preserves_dependencies(
     lock: &mut Lockfile,
-    dependents: &FxHashMap<String, FxHashSet<String>>,
+    dependents: &Dependents,
     path: &str,
     entry: &Value,
     name: &str,
@@ -145,7 +155,7 @@ fn preserves_dependencies(
     };
     let in_scope = |from: &str| scope.is_empty() || from == scope || from.starts_with(&prefix);
     let mut affected: Vec<(String, String)> = Vec::new();
-    if let Some(froms) = dependents.get(name) {
+    if let Some(froms) = dependents.normal.get(name) {
         for from in froms {
             if !in_scope(from) {
                 continue;
@@ -164,13 +174,84 @@ fn preserves_dependencies(
             }
         }
     }
+    let mut affected_peers: Vec<(String, String, Option<String>)> = Vec::new();
+    if let Some(froms) = dependents.peer.get(name) {
+        for from in froms {
+            if !in_scope(from) {
+                continue;
+            }
+            let Some(data) = lock.packages.get(from) else {
+                continue;
+            };
+            let Some(spec) = data
+                .get("peerDependencies")
+                .and_then(|map| map.get(name))
+                .and_then(Value::string)
+            else {
+                continue;
+            };
+            affected_peers.push((
+                from.clone(),
+                spec.to_owned(),
+                peer_resolution(lock, from, name),
+            ));
+        }
+    }
     lock.packages.insert(path.to_owned(), entry.clone());
     let valid = affected.iter().all(|(from, spec)| {
         lock.resolve(from, name)
             .is_some_and(|p| matches(&lock.packages[&p], name, spec))
+    }) && affected_peers.iter().all(|(from, spec, before)| {
+        let after = peer_resolution(lock, from, name);
+        after == *before || after.is_none_or(|p| matches(&lock.packages[&p], name, spec))
     });
     lock.packages.remove(path);
     valid
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hoisting_does_not_activate_incompatible_optional_peer() {
+        let mut lock = Lockfile::default();
+        lock.packages.insert(
+            "".into(),
+            Value::parse(r#"{"dependencies":{"vite":"8","cli":"1"}}"#).unwrap(),
+        );
+        lock.packages.insert(
+            "node_modules/vite".into(),
+            Value::parse(
+                r#"{"version":"8.4.5","peerDependencies":{"esbuild":"^0.27.0 || ^0.28.0"},"peerDependenciesMeta":{"esbuild":{"optional":true}}}"#,
+            )
+            .unwrap(),
+        );
+        lock.packages.insert(
+            "node_modules/cli".into(),
+            Value::parse(r#"{"version":"1.0.0","dependencies":{"esbuild":"^0.25.10"}}"#).unwrap(),
+        );
+        let mut dependents = Dependents::default();
+        for path in ["", "node_modules/vite", "node_modules/cli"] {
+            index_package(&lock, &mut dependents, path);
+        }
+        let entry = Value::parse(r#"{"name":"esbuild","version":"0.25.12"}"#).unwrap();
+        assert!(!preserves_dependencies(
+            &mut lock,
+            &dependents,
+            "node_modules/esbuild",
+            &entry,
+            "esbuild"
+        ));
+        assert!(preserves_dependencies(
+            &mut lock,
+            &dependents,
+            "node_modules/cli/node_modules/esbuild",
+            &entry,
+            "esbuild"
+        ));
+        assert!(!lock.packages.contains_key("node_modules/esbuild"));
+    }
 }
 
 pub(super) async fn resolve(
@@ -211,7 +292,7 @@ pub(super) async fn resolve(
     let mut lock = Lockfile::default();
     lock.packages
         .insert("".into(), lockfile::root_entry(manifest));
-    let mut dependents: FxHashMap<String, FxHashSet<String>> = FxHashMap::default();
+    let mut dependents = Dependents::default();
     index_package(&lock, &mut dependents, "");
     let mut pending: Vec<(String, Dependency)> = lockfile::dependencies(manifest, true)
         .into_iter()
