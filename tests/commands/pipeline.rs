@@ -14,6 +14,7 @@ use std::{
 #[test]
 fn streaming_discovery_and_archive_preparation_overlap_without_changing_placement() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("seed", r#", "dependencies":{"shared":"1"}"#);
     f.single("shared", "");
     f.file("package.json", r#"{"dependencies":{"seed":"1"}}"#);
@@ -232,6 +233,7 @@ fn lock_only_and_empty_graphs_do_not_prefetch_archives() {
 #[test]
 fn discovered_archives_start_before_the_current_metadata_frontier_finishes() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("a", r#", "dependencies":{"child":"1"}"#);
     f.single("child", "");
     f.single("z", "");
@@ -450,6 +452,7 @@ fn deferred_metadata_is_complete_on_exit_and_preserves_cache_boundaries() {
 #[test]
 fn large_metadata_reuses_pending_documents_across_selectors() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("a", r#", "dependencies":{"shared":"1"}"#);
     f.single("z", r#", "dependencies":{"shared":"2"}"#);
     f.releases("shared", "2.0.0", &[("1.0.0", ""), ("2.0.0", "")]);
@@ -488,11 +491,14 @@ fn large_metadata_reuses_pending_documents_across_selectors() {
 fn streamed_archives_stay_private_until_the_complete_response_passes_integrity() {
     for outcome in ["valid", "bad-integrity", "disconnect"] {
         let f = Fixture::new();
+        f.hoisted();
         f.single("app", "");
         f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
         f.file("node_modules/keep/index.js", "preserved");
         let store = f.root.join("store");
         f.file(".npmrc", &format!("store-dir={}\n", store.display()));
+        f.hoisted();
+        f.hoisted();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let registry = format!("http://{}/", listener.local_addr().unwrap());
@@ -642,12 +648,14 @@ fn streamed_archives_stay_private_until_the_complete_response_passes_integrity()
 #[test]
 fn warm_archive_probes_keep_prefetch_counts_and_missing_cache_repairs_accurate() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("a", r#", "dependencies":{"child":"1"}"#);
     f.single("z", r#", "dependencies":{"child":"1"}"#);
     f.single("child", "");
     f.file("package.json", r#"{"dependencies":{"a":"1","z":"1"}}"#);
     let store = f.root.join("store");
     f.file(".npmrc", &format!("store-dir={}\n", store.display()));
+    f.hoisted();
     for (round, expected) in [(0, 3), (1, 0), (2, 1), (3, 0)] {
         if round > 0 {
             fs::remove_dir_all(f.root.join("node_modules")).unwrap();
@@ -734,6 +742,7 @@ fn full_metadata_cache_still_supports_offline_resolution() {
 #[test]
 fn offline_resolution_uses_full_metadata_when_abbreviated_versions_are_stale() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("app", "");
     f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
     f.ok(&["install", "--package-lock-only"]);
@@ -760,7 +769,9 @@ fn offline_resolution_uses_full_metadata_when_abbreviated_versions_are_stale() {
 #[test]
 fn hidden_lock_timestamp_ties_do_not_hide_manifest_edits() {
     let f = Fixture::new();
+    f.hoisted();
     f.file(".npmrc", "package-import-method=copy\n");
+    f.hoisted();
     f.single("app", "");
     f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
     f.ok(&["install", "--ignore-scripts"]);

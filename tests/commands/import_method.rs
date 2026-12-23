@@ -6,6 +6,7 @@ use std::fs;
 fn workspace_symlink_bins_keep_their_links_during_install_and_rebuild() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let f = Fixture::new();
+    f.hoisted();
     f.file(
         "package.json",
         r#"{"workspaces":["packages/*"],"dependencies":{"app":"workspace:*"}}"#,
@@ -52,6 +53,7 @@ fn import_method_configuration_and_empty_graphs() {
     assert_eq!(f.ok(&["get", "package-import-method"]).trim(), "auto");
     for method in ["auto", "hardlink", "copy", "clone-or-copy"] {
         f.file(".npmrc", &format!("package-import-method={method}\n"));
+        f.hoisted();
         assert_eq!(f.ok(&["get", "package-import-method"]).trim(), method);
         f.ok(&["install", "--ignore-scripts"]);
     }
@@ -88,9 +90,11 @@ fn hoisted_hardlinks_share_cache_but_copy_modes_isolate() {
     use std::os::unix::fs::MetadataExt;
     for method in ["hardlink", "copy", "clone-or-copy"] {
         let f = Fixture::new();
+        f.hoisted();
         f.single("app", "");
         f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
         f.file(".npmrc", &format!("package-import-method={method}\n"));
+        f.hoisted();
         for pass in 0..2 {
             if pass == 1 {
                 fs::remove_dir_all(f.root.join("node_modules")).unwrap();
@@ -128,6 +132,7 @@ fn hookless_local_dependencies_preserve_registry_hardlinks() {
         ),
     ] {
         let f = Fixture::new();
+        f.hoisted();
         f.single("app", "");
         f.file("package.json", manifest);
         f.file(
@@ -157,6 +162,7 @@ fn bin_chmod_breaks_the_cache_link_and_keeps_executables_working() {
     f.single("app", r#", "bin":{"app":"bin/cli.sh"}"#);
     f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
     f.file(".npmrc", "package-import-method=hardlink\n");
+    f.hoisted();
     f.ok(&["install", "--ignore-scripts"]);
     fs::remove_dir_all(f.root.join("node_modules")).unwrap();
     let cache = f
@@ -185,6 +191,7 @@ fn bin_chmod_breaks_the_cache_link_and_keeps_executables_working() {
 fn authorized_hooks_and_rebuild_detach_other_packages_as_well() {
     for rebuild in [false, true] {
         let f = Fixture::new();
+        f.hoisted();
         f.single("mutator", r#", "scripts":{"postinstall":"node -e \"require('fs').writeFileSync('../other/index.js','changed')\""}"#);
         f.single("other", "");
         f.file(
@@ -192,6 +199,7 @@ fn authorized_hooks_and_rebuild_detach_other_packages_as_well() {
             r#"{"dependencies":{"mutator":"1","other":"1"},"trustedDependencies":["mutator"]}"#,
         );
         f.file(".npmrc", "package-import-method=hardlink\n");
+        f.hoisted();
         if rebuild {
             f.ok(&["install", "--ignore-scripts"]);
             f.ok(&["rebuild"]);
@@ -259,6 +267,7 @@ fn an_unchanged_build_does_not_detach_cache_links_without_a_hook_run() {
     use std::os::unix::fs::MetadataExt;
 
     let f = Fixture::new();
+    f.hoisted();
     f.single(
         "mutator",
         r#", "scripts":{"install":"echo built >> built.txt"}"#,
@@ -269,6 +278,7 @@ fn an_unchanged_build_does_not_detach_cache_links_without_a_hook_run() {
         r#"{"dependencies":{"mutator":"1","other":"1"},"trustedDependencies":["mutator"]}"#,
     );
     f.file(".npmrc", "package-import-method=hardlink\n");
+    f.hoisted();
     f.ok(&["install"]);
 
     let cache = f
@@ -300,8 +310,10 @@ fn an_unchanged_build_does_not_detach_cache_links_without_a_hook_run() {
 #[test]
 fn root_preinstall_detaches_previously_hardlinked_packages() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("app", "");
     f.file(".npmrc", "package-import-method=hardlink\n");
+    f.hoisted();
     f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
     f.ok(&["install", "--ignore-scripts"]);
     f.file("package.json", r#"{"dependencies":{"app":"1"},"scripts":{"preinstall":"node -e \"require('fs').writeFileSync('node_modules/app/index.js','root')\""}}"#);
@@ -325,6 +337,7 @@ fn root_preinstall_detaches_previously_hardlinked_packages() {
 fn root_native_build_detected_after_placement_detaches_cache_links() {
     use std::os::unix::fs::symlink;
     let f = Fixture::new();
+    f.hoisted();
     f.single("app", "");
     f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
     f.file(

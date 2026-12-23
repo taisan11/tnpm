@@ -674,6 +674,17 @@ impl<'a> Query<'a> {
         }
     }
 
+    /// Full metadata is required for release timestamps, which npm's
+    /// abbreviated install metadata omits.
+    pub fn versions_full(selector: &'a str) -> Self {
+        Self {
+            selector,
+            metadata: true,
+            latest_only: false,
+            fields: &[],
+        }
+    }
+
     pub fn view(selector: &'a str, fields: &'a [String]) -> Self {
         Self {
             selector,

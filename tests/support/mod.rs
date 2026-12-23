@@ -243,6 +243,20 @@ impl Fixture {
         }
     }
 
+    /// Preserve the pre-isolated-default layout and fast metadata path for
+    /// tests whose subject is unrelated to the new defaults.
+    pub(crate) fn hoisted(&self) {
+        let path = self.root.join(".npmrc");
+        let mut text = fs::read_to_string(&path).unwrap_or_default();
+        if !text.contains("node-linker=") {
+            text.push_str("node-linker=hoisted\n");
+        }
+        if !text.contains("minimum-release-age=") {
+            text.push_str("minimum-release-age=0\n");
+        }
+        fs::write(path, text).unwrap();
+    }
+
     pub(crate) fn file(&self, name: &str, content: &str) {
         let path = self.root.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -298,13 +312,37 @@ impl Fixture {
     }
 
     pub(crate) fn registry(&self, name: &str, latest: &str, versions: &[(&str, String)]) {
-        let versions = versions
+        self.registry_timed(name, latest, versions, &[]);
+    }
+
+    pub(crate) fn registry_timed(
+        &self,
+        name: &str,
+        latest: &str,
+        versions: &[(&str, String)],
+        times: &[(&str, &str)],
+    ) {
+        let old = "2020-01-01T00:00:00.000Z";
+        let mut_versions = versions
             .iter()
             .map(|(version, manifest)| format!("\"{version}\":{manifest}"))
             .collect::<Vec<_>>()
             .join(",");
+        let mut time = vec![
+            format!("\"created\":\"{old}\""),
+            format!("\"modified\":\"{old}\""),
+        ];
+        for (version, _) in versions {
+            let timestamp = times
+                .iter()
+                .find(|(key, _)| key == version)
+                .map(|(_, value)| *value)
+                .unwrap_or(old);
+            time.push(format!("\"{version}\":\"{timestamp}\""));
+        }
         let body = format!(
-            r#"{{"name":"{name}","dist-tags":{{"latest":"{latest}"}},"versions":{{{versions}}}}}"#
+            r#"{{"name":"{name}","dist-tags":{{"latest":"{latest}"}},"versions":{{{mut_versions}}},"time":{{{}}}}}"#,
+            time.join(",")
         );
         let mut url = reqwest::Url::parse(&self.url).unwrap();
         url.path_segments_mut().unwrap().pop_if_empty().push(name);

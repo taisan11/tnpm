@@ -294,6 +294,7 @@ impl Lockfile {
         manifest: &Value,
         selected: Option<&BTreeSet<String>>,
         builds: &BTreeMap<String, Value>,
+        files: &BTreeMap<String, Value>,
     ) -> Result<()> {
         let mut text = nojson::json(|f| {
             f.set_indent_size(2);
@@ -320,6 +321,10 @@ impl Lockfile {
                 f.member(
                     "tnpmBuilds",
                     nojson::json(|f| f.object(|f| f.members(builds))),
+                )?;
+                f.member(
+                    "tnpmFiles",
+                    nojson::json(|f| f.object(|f| f.members(files))),
                 )
             })
         })

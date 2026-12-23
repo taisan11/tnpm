@@ -54,9 +54,11 @@ pub fn command(
         extra,
         engine,
         OutputMode::Inherit,
+        false,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn command_output(
     root: &Path,
     manifest: &Value,
@@ -65,6 +67,7 @@ fn command_output(
     extra: Option<&Path>,
     engine: Engine,
     mode: OutputMode,
+    sandbox: bool,
 ) -> Result<()> {
     let shim = engine.shim()?;
     let paths = script_paths(root, shim.as_ref(), extra);
@@ -77,10 +80,42 @@ fn command_output(
             args.iter().map(|s| quote(s)).collect::<Vec<_>>().join(" ")
         )
     };
+    let sandbox_temp = if sandbox {
+        let temp = tempfile::Builder::new()
+            .prefix("tnpm-sandbox-")
+            .tempdir()
+            .context("could not create build sandbox directory")?;
+        Some(temp)
+    } else {
+        None
+    };
     #[cfg(not(windows))]
     let mut child = {
-        let mut c = Command::new("sh");
-        c.arg("-c").arg(text);
+        #[cfg(target_os = "macos")]
+        let c = if let Some(temp) = &sandbox_temp {
+            let profile = macos_profile(root, temp.path());
+            let mut c = Command::new("/usr/bin/sandbox-exec");
+            c.arg("-p")
+                .arg(profile)
+                .arg("--")
+                .arg("sh")
+                .arg("-c")
+                .arg(&text);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.arg("-c").arg(text);
+            c
+        };
+        #[cfg(not(target_os = "macos"))]
+        let mut c = {
+            let mut c = Command::new("sh");
+            c.arg("-c").arg(&text);
+            if let Some(temp) = &sandbox_temp {
+                linux_sandbox(&mut c, root, temp.path())?;
+            }
+            c
+        };
         c
     };
     #[cfg(windows)]
@@ -89,6 +124,12 @@ fn command_output(
         c.arg("/d").arg("/s").arg("/c").arg(text);
         c
     };
+    if let Some(temp) = &sandbox_temp {
+        let tmp = temp.path().join("tmp");
+        std::fs::create_dir_all(&tmp)?;
+        child.env("TMPDIR", &tmp).env("TMP", &tmp).env("TEMP", &tmp);
+        scrub_sandbox_env(&mut child);
+    }
     let mut path = std::ffi::OsString::new();
     for (index, entry) in paths.iter().enumerate() {
         if index > 0 {
@@ -128,6 +169,263 @@ fn command_output(
     }
     .with_context(|| format!("could not run {event} script"))?;
     check(status).with_context(|| format!("{event} script failed"))
+}
+
+#[cfg(target_os = "macos")]
+fn seatbelt_escape(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+}
+
+#[cfg(target_os = "macos")]
+fn macos_profile(package: &Path, temp: &Path) -> String {
+    format!(
+        "(version 1)\n(allow default)\n(deny network*)\n(deny file-write*)\n(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (subpath \"{}\") (subpath \"{}\"))\n",
+        seatbelt_escape(package),
+        seatbelt_escape(temp),
+    )
+}
+
+fn scrub_sandbox_env(child: &mut Command) {
+    let remove: Vec<_> = env::vars_os()
+        .filter_map(|(key, _)| {
+            let key = key.into_string().ok()?;
+            let upper = key.to_ascii_uppercase();
+            (matches!(
+                upper.as_str(),
+                "SSH_AUTH_SOCK" | "GIT_ASKPASS" | "SSH_ASKPASS"
+            ) || upper.starts_with("AWS_")
+                || upper.contains("TOKEN")
+                || upper.contains("SECRET")
+                || upper.contains("PASSWORD")
+                || upper.contains("API_KEY"))
+            .then_some(key)
+        })
+        .collect();
+    for key in remove {
+        child.env_remove(key);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_sandbox(child: &mut Command, package: &Path, temp: &Path) -> Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::process::CommandExt;
+
+    let package = CString::new(package.as_os_str().as_bytes())
+        .map_err(|_| anyhow::anyhow!("build sandbox path contains NUL"))?;
+    let temp = CString::new(temp.as_os_str().as_bytes())
+        .map_err(|_| anyhow::anyhow!("build sandbox path contains NUL"))?;
+    // SAFETY: the pre_exec closure only performs async-signal-safe syscalls
+    // using paths prepared before fork.
+    unsafe {
+        child.pre_exec(move || linux_apply_sandbox(&package, &temp));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_apply_sandbox(package: &std::ffi::CStr, temp: &std::ffi::CStr) -> std::io::Result<()> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    const SYS_LANDLOCK_CREATE_RULESET: libc::c_long = 444;
+    const SYS_LANDLOCK_ADD_RULE: libc::c_long = 445;
+    const SYS_LANDLOCK_RESTRICT_SELF: libc::c_long = 446;
+    const LANDLOCK_CREATE_RULESET_VERSION: u32 = 1 << 0;
+    const LANDLOCK_RULE_PATH_BENEATH: u32 = 1;
+    const EXECUTE: u64 = 1 << 0;
+    const WRITE_FILE: u64 = 1 << 1;
+    const READ_FILE: u64 = 1 << 2;
+    const READ_DIR: u64 = 1 << 3;
+    const REMOVE_DIR: u64 = 1 << 4;
+    const REMOVE_FILE: u64 = 1 << 5;
+    const MAKE_CHAR: u64 = 1 << 6;
+    const MAKE_DIR: u64 = 1 << 7;
+    const MAKE_REG: u64 = 1 << 8;
+    const MAKE_SOCK: u64 = 1 << 9;
+    const MAKE_FIFO: u64 = 1 << 10;
+    const MAKE_BLOCK: u64 = 1 << 11;
+    const MAKE_SYM: u64 = 1 << 12;
+    const REFER: u64 = 1 << 13;
+    const TRUNCATE: u64 = 1 << 14;
+    #[repr(C)]
+    struct RulesetAttr {
+        handled_access_fs: u64,
+    }
+    #[repr(C)]
+    struct PathBeneathAttr {
+        allowed_access: u64,
+        parent_fd: i32,
+    }
+    let abi = unsafe {
+        libc::syscall(
+            SYS_LANDLOCK_CREATE_RULESET,
+            std::ptr::null::<RulesetAttr>(),
+            0usize,
+            LANDLOCK_CREATE_RULESET_VERSION,
+        )
+    };
+    if abi < 1 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "build sandbox requires Landlock support",
+        ));
+    }
+    let mut handled = EXECUTE
+        | WRITE_FILE
+        | READ_FILE
+        | READ_DIR
+        | REMOVE_DIR
+        | REMOVE_FILE
+        | MAKE_CHAR
+        | MAKE_DIR
+        | MAKE_REG
+        | MAKE_SOCK
+        | MAKE_FIFO
+        | MAKE_BLOCK
+        | MAKE_SYM;
+    if abi >= 2 {
+        handled |= REFER;
+    }
+    if abi >= 3 {
+        handled |= TRUNCATE;
+    }
+    let attr = RulesetAttr {
+        handled_access_fs: handled,
+    };
+    let ruleset = unsafe {
+        libc::syscall(
+            SYS_LANDLOCK_CREATE_RULESET,
+            &attr as *const RulesetAttr,
+            std::mem::size_of::<RulesetAttr>(),
+            0u32,
+        )
+    };
+    if ruleset < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let ruleset = unsafe { std::os::fd::OwnedFd::from_raw_fd(ruleset as i32) };
+    let read_only = READ_FILE | READ_DIR | EXECUTE;
+    let add = |path: &std::ffi::CStr, access: u64| -> std::io::Result<()> {
+        let file = unsafe { libc::open(path.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
+        if file < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let file = unsafe { std::os::fd::OwnedFd::from_raw_fd(file) };
+        let rule = PathBeneathAttr {
+            allowed_access: access & handled,
+            parent_fd: file.as_raw_fd(),
+        };
+        let result = unsafe {
+            libc::syscall(
+                SYS_LANDLOCK_ADD_RULE,
+                ruleset.as_raw_fd(),
+                LANDLOCK_RULE_PATH_BENEATH,
+                &rule as *const PathBeneathAttr,
+                0u32,
+            )
+        };
+        if result < 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    };
+    add(
+        std::ffi::CStr::from_bytes_with_nul(b"/\0").unwrap(),
+        read_only,
+    )?;
+    let all = handled;
+    add(package, all)?;
+    add(temp, all)?;
+    let no_new_privs = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) };
+    if no_new_privs != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let result = unsafe { libc::syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset.as_raw_fd(), 0u32) };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // Block IPv4/IPv6 sockets; Unix sockets remain available for local tooling.
+    #[repr(C)]
+    struct SockFilter {
+        code: u16,
+        jt: u8,
+        jf: u8,
+        k: u32,
+    }
+    #[repr(C)]
+    struct SockFprog {
+        len: u16,
+        filter: *const SockFilter,
+    }
+    const BPF_LD_W_ABS: u16 = 0x20;
+    const BPF_JMP_JEQ_K: u16 = 0x15;
+    const BPF_RET_K: u16 = 0x06;
+    const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
+    const SECCOMP_RET_ERRNO: u32 = 0x0005_0000;
+    let filters = [
+        SockFilter {
+            code: BPF_LD_W_ABS,
+            jt: 0,
+            jf: 0,
+            k: 0,
+        },
+        SockFilter {
+            code: BPF_JMP_JEQ_K,
+            jt: 0,
+            jf: 4,
+            k: libc::SYS_socket as u32,
+        },
+        SockFilter {
+            code: BPF_LD_W_ABS,
+            jt: 0,
+            jf: 0,
+            k: 16,
+        },
+        SockFilter {
+            code: BPF_JMP_JEQ_K,
+            jt: 1,
+            jf: 0,
+            k: libc::AF_INET as u32,
+        },
+        SockFilter {
+            code: BPF_JMP_JEQ_K,
+            jt: 0,
+            jf: 1,
+            k: libc::AF_INET6 as u32,
+        },
+        SockFilter {
+            code: BPF_RET_K,
+            jt: 0,
+            jf: 0,
+            k: SECCOMP_RET_ERRNO | libc::EPERM as u32,
+        },
+        SockFilter {
+            code: BPF_RET_K,
+            jt: 0,
+            jf: 0,
+            k: SECCOMP_RET_ALLOW,
+        },
+    ];
+    let program = SockFprog {
+        len: filters.len() as u16,
+        filter: filters.as_ptr(),
+    };
+    let result = unsafe {
+        libc::prctl(
+            libc::PR_SET_SECCOMP,
+            2, // SECCOMP_MODE_FILTER
+            &program as *const SockFprog,
+            0,
+            0,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 pub fn script_paths(
@@ -300,7 +598,15 @@ pub fn lifecycle_with_bin(
     extra: Option<&Path>,
     engine: Engine,
 ) -> Result<()> {
-    lifecycle(root, manifest, event, extra, OutputMode::Inherit, engine)
+    lifecycle(
+        root,
+        manifest,
+        event,
+        extra,
+        OutputMode::Inherit,
+        engine,
+        false,
+    )
 }
 
 fn lifecycle(
@@ -310,9 +616,19 @@ fn lifecycle(
     extra: Option<&Path>,
     mode: OutputMode,
     engine: Engine,
+    sandbox: bool,
 ) -> Result<()> {
     if let Some(text) = manifest.get("scripts").and_then(|s| s.str(event)) {
-        command_output(root, manifest, event, (text, &[]), extra, engine, mode)?;
+        command_output(
+            root,
+            manifest,
+            event,
+            (text, &[]),
+            extra,
+            engine,
+            mode,
+            sandbox,
+        )?;
     }
     Ok(())
 }
@@ -325,14 +641,29 @@ pub fn implicit_native(root: &Path, manifest: &Value) -> bool {
             .all(|s| manifest.get("scripts").and_then(|v| v.str(s)).is_none())
 }
 
-pub fn native_build(root: &Path, manifest: &Value, mode: OutputMode, engine: Engine) -> Result<()> {
+pub fn native_build_with_sandbox(
+    root: &Path,
+    manifest: &Value,
+    mode: OutputMode,
+    engine: Engine,
+    sandbox: bool,
+) -> Result<()> {
     let command = if let Some(path) = std::env::var_os("npm_config_node_gyp") {
         format!("node {} rebuild", quote(&path.to_string_lossy()))
     } else {
         "node-gyp rebuild".to_owned()
     };
-    command_output(root, manifest, "install", (&command, &[]), None, engine, mode)
-        .context("native build failed; install node-gyp, Python, and a C/C++ toolchain or set npm_config_node_gyp")
+    command_output(
+        root,
+        manifest,
+        "install",
+        (&command, &[]),
+        None,
+        engine,
+        mode,
+        sandbox,
+    )
+    .context("native build failed; install node-gyp, Python, and a C/C++ toolchain or set npm_config_node_gyp")
 }
 
 pub fn lifecycle_output(
@@ -357,7 +688,29 @@ pub fn lifecycle_with_mode(
     mode: OutputMode,
     engine: Engine,
 ) -> Result<()> {
-    lifecycle(root, manifest, event, None, mode, engine)
+    lifecycle(root, manifest, event, None, mode, engine, false)
+}
+
+pub fn lifecycle_with_sandbox(
+    root: &Path,
+    manifest: &Value,
+    event: &str,
+    mode: OutputMode,
+    engine: Engine,
+    sandbox: bool,
+) -> Result<()> {
+    lifecycle(root, manifest, event, None, mode, engine, sandbox)
+}
+
+pub fn dependency_lifecycle_with_mode(
+    root: &Path,
+    manifest: &Value,
+    event: &str,
+    mode: OutputMode,
+    engine: Engine,
+    sandbox: bool,
+) -> Result<()> {
+    lifecycle(root, manifest, event, None, mode, engine, sandbox)
 }
 
 pub fn bins(manifest: &Value) -> Vec<(String, String)> {

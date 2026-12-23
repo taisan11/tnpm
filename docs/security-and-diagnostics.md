@@ -26,7 +26,36 @@
 - `--ignore-scripts` または npmrc の `ignore-scripts=true` は、許可済み・ルート・workspace を含め install 時のフックを止めます。明示した `run SCRIPT` は従来どおり実行します。
 - 後から許可した既存依存は、次回 `install` でも未実行のフックを実行します。成功記録は hidden lockfile 内の `tnpmBuilds` に保存し、通常の no-op install では繰り返しません。`ci` はクリーンに再実行します。
 
-これは**名前に基づく実行許可であり、サンドボックスやパッケージの安全性保証ではありません**。許可したスクリプトは通常のユーザー権限で動き、ネットワーク・ファイルなどへアクセスできます。組み込み許可もすべて止めたい場合は `--ignore-scripts` を使ってください。
+これは**名前に基づく実行許可であり、パッケージの安全性保証ではありません**。既定では許可したスクリプトは通常のユーザー権限で動き、ネットワーク・ファイルなどへアクセスできます。組み込み許可もすべて止めたい場合は `--ignore-scripts` を使ってください。
+
+## ビルドサンドボックス
+
+`build-sandbox=true` または `--build-sandbox` で、許可済みの依存 lifecycle スクリプトと暗黙の node-gyp ビルドをサンドボックス内で実行します。ルートと workspace 自身のスクリプトは対象外です（既定は無効）。
+
+- macOS: `/usr/bin/sandbox-exec` の Seatbelt プロファイルでネットワークを拒否し、書き込みをパッケージディレクトリ・サンドボックス専用の一時ディレクトリ・`/dev/null` に制限します。
+- Linux: Landlock で書き込みを同様に制限し、seccomp で IPv4/IPv6 ソケットの作成を拒否します。Landlock 非対応カーネルではエラーになります。
+- Windows: ファイルシステム・ネットワークの強制はなく、代表的な認証系環境変数の除去のみ行います。
+- サンドボックス内では `TMPDIR` / `TMP` / `TEMP` を専用ディレクトリへ向け、`*TOKEN*` / `*SECRET*` / `*PASSWORD*` / `*API_KEY*` / `AWS_*` / `SSH_AUTH_SOCK` などの環境変数を除去します。ファイル読み取りは制限しません。
+
+## 新規リリースの待機（minimum-release-age）
+
+既定では公開から 12 時間（`minimum-release-age=720` 分）未満のバージョンを解決対象から除外します。公開時刻はレジストリの full metadata の `time` を使います。時刻情報がないパッケージは従来どおり対象にします。`minimum-release-age=0` で無効化でき、CLI は `--minimum-release-age MINUTES` です。条件を満たすバージョンがない場合はエラーになります。lockfile に固定済みの既存解決は再確認しません。
+
+## 既知マルウェア照合と Bun 互換スキャナー
+
+- `advisory-check`（既定 `on`）は新規解決・install / update / ci / exec のレジストリパッケージを OSV の `MAL-*` advisory に照合します。一致すると `ERR_MALICIOUS_PACKAGE` で失敗します。`required` は通信・応答エラーでも失敗し、`off` は無効化します。既定エンドポイントは `https://api.osv.dev/v1/querybatch` で、`advisory-url` で変更できます。既定の公開 npm レジストリ以外（プライベートレジストリ）は、`advisory-url` を明示しない限り照合しません。`--offline` では `required` のみエラーです。
+- `security-scanner=PACKAGE` は Bun の Security Scanner API（`export const scanner = { version, scan({ packages }) }` が `fatal` / `warn` advisory の配列を返す）と互換なモジュールをプロジェクトの `node_modules` から Node.js 経由で呼び出します。`fatal` はインストールを中止し、`warn` は警告を表示します。スキャナーの起動失敗・不正な応答は fail-closed でエラーです。スキャナー自体は事前にインストールしてください。
+
+## インストール後の改ざん検証（verify / store integrity）
+
+`tnpm install` / `ci` / `rebuild` は配置後に各パッケージのファイル内容（相対パス・実行属性・SHA-256）を fingerprint として `node_modules/.tnpm-lock.json` の `tnpmFiles` に記録します。
+
+```sh
+tnpm verify
+tnpm verify --json
+```
+
+`verify` は記録済み fingerprint とインストール済みファイルを比較し、共有ストアの `files-v1` オブジェクトの名前と SHA-256・読み取り専用属性、`files-index-v1` の参照先の存在を検査します。変更・欠落・破損があれば終了コード 1 で失敗します。fingerprint はインストール時点の基準であり、`tnpm verify` を実行する前に hidden lockfile 自体を書き換えられた場合は検出できません。
 
 ## rebuild
 

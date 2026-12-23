@@ -71,8 +71,20 @@ pub(super) fn effective(
     root: &Path,
     manifest: &Value,
 ) -> Result<(Value, Vec<workspaces::Workspace>)> {
+    let patterns = workspaces::patterns(root, manifest)?;
     let items = workspaces::discover(root, manifest)?;
     let mut effective = manifest.clone();
+    if let Some(patterns) = patterns {
+        let patterns = Value::Array(
+            patterns
+                .into_iter()
+                .map(|pattern| Value::from(pattern.as_str()))
+                .collect(),
+        );
+        if effective.get("workspaces") != Some(&patterns) {
+            effective.set("workspaces", patterns);
+        }
+    }
     for item in &items {
         if effective.get("dependencies").is_none() {
             effective.set("dependencies", Value::object());

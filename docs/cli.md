@@ -3,10 +3,14 @@
 追加のインストールオプション:
 
 - `-g` / `--global`: ユーザー領域へのグローバル install / uninstall / update / outdated / ls。
-- `-w NAME_OR_PATH` / `--workspace NAME_OR_PATH`: workspace の選択（複数回可）。`--workspaces`: すべてを選択。`run` のスクリプト名より前に指定します。
+- `-w NAME_OR_PATH` / `--workspace NAME_OR_PATH`: workspace の選択（複数回可）。`--workspaces` / `-r` / `--recursive`: すべてを選択。`--filter` / `-F SELECTOR`: 名前・glob・パス・`pkg...`（依存先）・`...pkg`（依存元）・`!` 除外で選択。`run` のスクリプト名より前に指定します。
 - `--engine <node|bun>`: [JavaScript の実行エンジン](runner.md#エンジンの選択)を切り替えます。
 - `--engine-strict`: 対象の engines の不一致をエラーにします（`--force` で警告）。
-- `--node-linker hoisted|isolated`: インストール時の配置方式。`~/.npmrc` の `node-linker` でも設定できます。
+- `--node-linker hoisted|isolated`: インストール時の配置方式（既定 `isolated`）。`~/.npmrc` の `node-linker` でも設定できます。
+- `--minimum-release-age MINUTES`: 新規リリースの待機時間（既定 720 分）。`0` で無効。
+- `--advisory-check off|on|required` / `--advisory-url URL`: OSV の既知マルウェア照合。
+- `--security-scanner PACKAGE`: Bun 互換セキュリティスキャナー。
+- `--build-sandbox` / `--no-build-sandbox`: 許可済み依存ビルドのサンドボックス化。
 - `--store-dir PATH`: 共有の展開済みパッケージストア。`~/.npmrc` の `store-dir` でも設定できます。
 
 詳しくは [workspaces と依存ソース](dependency-sources.md) を参照してください。
@@ -60,6 +64,7 @@ tnpm ls --depth=1 --json
 | `explain QUERY...`、`why` | lockfile の依存経路と要求元を表示。名前・name@range・node_modules パス、`--json` に対応。 |
 | `rebuild [QUERY...]` | 既存依存の bin を再生成し、許可された依存の lifecycle / ネイティブビルドを再実行。通信・manifest / lockfile 更新なし。 |
 | `audit` | ロックされたレジストリ依存の脆弱性を検査。`--json`、`--omit`、`--audit-level` に対応。自動修正なし。 |
+| `verify` | インストール済みファイルの改ざんと共有ストアの整合性を検証。`--json` 対応。 |
 | `fund` | インストール済み依存の funding URL を一覧表示。ブラウザは開かず、パッケージ引数も未対応。 |
 | `run [SCRIPT] [ARGS...]` | スクリプトと pre/post フックを実行。対象省略時はスクリプト一覧。 |
 | `exec [OPTIONS] [BINARY] [ARGS...]`、`x` | ローカル bin を優先し、必要ならパッケージを取得して実行。 |
@@ -97,7 +102,7 @@ tnpm ls --depth=1 --json
 | `--foreground-scripts`, `--bin-links`, `--install-links`, `--prefer-offline`, `--prefer-online`, `--update-notifier` | 互換用に真偽値設定として受理します。 |
 | `--provenance`, `--no-provenance` | 真偽値設定として受理します。`true` の publish は未対応エラー、`false` は通常どおり動作します。 |
 | `--@scope:registry=URL` など | スコープ付きレジストリ・認証設定を CLI から上書きします。値は `get` で秘密情報を除いて確認できます。 |
-| `--node-linker hoisted\|isolated` | install / ci / update / uninstall の配置方法。既定は hoisted。 |
+| `--node-linker hoisted\|isolated` | install / ci / update / uninstall の配置方法。既定は isolated。 |
 | `--store-dir PATH` | 展開済みパッケージの共有キャッシュディレクトリ（絶対パス）。 |
 | `--no-cache` | `view` や install 系のレジストリ／パッケージキャッシュを読み書きせず、`exec` / `create` は再解決。install 系では `--offline` と併用不可。 |
 | `run --no-cache FILE` | 直接実行の URL ソースを再取得し、ランナー用の隔離パッケージを再解決。URL ソースの永続キャッシュは読み書きしない。 |

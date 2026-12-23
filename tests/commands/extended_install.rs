@@ -46,6 +46,7 @@ fn local_directory_and_archive_install_without_registry_and_refresh() {
 #[test]
 fn local_transitive_paths_resolve_relative_to_the_source() {
     let f = Fixture::new();
+    f.hoisted();
     f.file(
         "package.json",
         r#"{"dependencies":{"a":"file:packages/a"}}"#,
@@ -67,6 +68,7 @@ fn local_transitive_paths_resolve_relative_to_the_source() {
 #[test]
 fn workspaces_link_packages_install_dev_dependencies_and_run_selected_scripts() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("tool", "");
     f.file(
         "package.json",
@@ -184,6 +186,7 @@ fn workspace_add_and_remove_edit_only_the_selected_manifest() {
 #[test]
 fn overrides_replace_transitive_versions_and_dollar_references() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("parent", r#", "dependencies":{"child":"1"}"#);
     f.releases("child", "2.0.0", &[("1.0.0", ""), ("2.0.0", "")]);
     f.file(
@@ -215,6 +218,7 @@ fn overrides_replace_transitive_versions_and_dollar_references() {
 #[test]
 fn nested_overrides_remain_scoped_after_hoisting_and_peer_search() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("a", r#", "dependencies":{"middle":"1"}"#);
     f.single("b", r#", "dependencies":{"middle":"1"}"#);
     f.single(
@@ -438,6 +442,7 @@ fn global_prefix_preserves_packages_and_manifests_it_does_not_own() {
 #[test]
 fn qualified_self_overrides_carry_child_rules_to_the_replacement_version() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("root-dep", r#", "dependencies":{"parent":"1"}"#);
     f.releases(
         "parent",
@@ -472,6 +477,7 @@ fn bundled_dependencies_are_locked_linked_and_reused_offline() {
     use base64::{Engine, engine::general_purpose::STANDARD};
     use sha2::{Digest, Sha512};
     let f = Fixture::new();
+    f.hoisted();
     f.single("leaf", "");
     f.single("peer", "");
     let mut archive = tar::Builder::new(Vec::new());
@@ -527,6 +533,7 @@ fn bundled_dependencies_are_locked_linked_and_reused_offline() {
 #[test]
 fn workspace_dev_omit_and_nested_conflicts_do_not_modify_unrelated_paths() {
     let f = Fixture::new();
+    f.hoisted();
     f.releases("shared", "2.0.0", &[("1.0.0", ""), ("2.0.0", "")]);
     f.single("dev-tool", "");
     f.file(
@@ -565,6 +572,7 @@ fn workspace_dev_omit_and_nested_conflicts_do_not_modify_unrelated_paths() {
 #[test]
 fn unexpected_workspace_links_and_local_symlinks_are_rejected() {
     let f = Fixture::new();
+    f.hoisted();
     f.file("package.json", r#"{"workspaces":["packages/*"]}"#);
     f.file(
         "packages/a/package.json",

@@ -102,7 +102,7 @@ impl Config {
                 ("prefix".into(), prefix),
                 ("cache".into(), format!("{home}/.npm")),
                 ("store-dir".into(), format!("{home}/.tnpm/cache")),
-                ("node-linker".into(), "hoisted".into()),
+                ("node-linker".into(), "isolated".into()),
                 ("package-import-method".into(), "auto".into()),
                 ("toolchain-tsrs".into(), "auto".into()),
                 ("userconfig".into(), userconfig.clone()),
@@ -117,6 +117,14 @@ impl Config {
                 ("audit".into(), "true".into()),
                 ("fund".into(), "true".into()),
                 ("progress".into(), "true".into()),
+                ("minimum-release-age".into(), "720".into()),
+                ("advisory-check".into(), "on".into()),
+                (
+                    "advisory-url".into(),
+                    "https://api.osv.dev/v1/querybatch".into(),
+                ),
+                ("security-scanner".into(), String::new()),
+                ("build-sandbox".into(), "false".into()),
                 ("loglevel".into(), "notice".into()),
             ]),
             arrays: BTreeMap::new(),
@@ -194,6 +202,49 @@ impl Config {
         match config.get("node-linker") {
             Some("hoisted" | "isolated") => {}
             _ => bail!("node-linker must be hoisted or isolated"),
+        }
+        if !config
+            .get("minimum-release-age")
+            .is_some_and(|value| value.parse::<u64>().is_ok())
+        {
+            bail!("minimum-release-age must be a non-negative number of minutes");
+        }
+        let advisory = config.get("advisory-check").unwrap_or("on").to_owned();
+        let advisory = match advisory.as_str() {
+            "true" => "on",
+            "false" => "off",
+            other => other,
+        };
+        if !matches!(advisory, "off" | "on" | "required") {
+            bail!("advisory-check must be off, on or required");
+        }
+        if advisory != config.get("advisory-check").unwrap_or("") {
+            config.set("advisory-check".into(), advisory.into());
+        }
+        if let Some(url) = config.get("advisory-url").filter(|value| !value.is_empty()) {
+            let url = reqwest::Url::parse(url).context("invalid advisory-url")?;
+            if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+                bail!("advisory-url must be an HTTP(S) URL");
+            }
+        }
+        if let Some(value) = config.get("build-sandbox").map(str::to_owned) {
+            let normalized = match value.as_str() {
+                "on" | "true" => Some("true"),
+                "off" | "false" => Some("false"),
+                _ => None,
+            };
+            let Some(normalized) = normalized else {
+                bail!("build-sandbox must be true or false");
+            };
+            if normalized != value {
+                config.set("build-sandbox".into(), normalized.into());
+            }
+        }
+        if config
+            .get("security-scanner")
+            .is_some_and(|value| value.chars().any(char::is_control))
+        {
+            bail!("security-scanner must not contain control characters");
         }
         if !config
             .get("store-dir")

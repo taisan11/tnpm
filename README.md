@@ -8,10 +8,12 @@ Rust 製の軽量な npm 互換パッケージマネージャー。**npm との�
 - `npm:` エイリアス、`jsr:` パッケージ、`peerDependencies` に対応（npm の `package-lock.json` は読み書きしません）
 - workspaces、`file:` / Git 依存、`overrides`、ユーザー領域へのグローバルインストールに対応
 - 並列ダウンロード、メタデータキャッシュ、共有パッケージストアでインストールを高速化
-- `hoisted`（既定）と `isolated`（ファイルのハードリンク＋依存ディレクトリリンク）を切り替え可能。Windows は権限昇格不要の Junction を使用。`~/.npmrc` で全プロジェクト共通設定にも対応
+- `isolated`（既定。ファイルのハードリンク＋依存ディレクトリリンク＋共有 `files-v1` ストア）と `hoisted` を切り替え可能。Windows は権限昇格不要の Junction を使用。`~/.npmrc` で全プロジェクト共通設定にも対応
 - `run`、`exec`、`outdated`、`update`、`view`、`cache` などの CLI コマンドを提供
 - `login` / `logout` / `whoami` と `pack` / `publish` / `dist-tag` に対応（[認証と公開](docs/publishing.md)）
-- 依存スクリプトの信頼リスト、`rebuild`、`why` / `explain`、`audit`、workspace の並列・依存順実行に対応
+- 依存スクリプトの信頼リスト、ビルドサンドボックス（`--build-sandbox`）、`rebuild`、`why` / `explain`、`audit`、workspace の並列・依存順実行、`pnpm-workspace.yaml` と `--filter` / `-F` セレクタに対応
+- 新規リリースを既定 12 時間待機（`minimum-release-age=720`）、既知マルウェアの OSV 照合（`advisory-check`）、Bun 互換セキュリティスキャナー（`security-scanner`）に対応
+- `tnpm verify` でインストール後のファイル改ざんと共有ストアの整合性を検証
 - JS / TS 直接実行の既定エンジンは Node.js（HTTP(S)・`jsr:`・`npm:` import に対応）。`--engine=bun` や `package.json` の `engines` で [Bun に切り替え](docs/runner.md#エンジンの選択)可能
 - TypeScript 7.1 プロジェクトでは `tnpm run` 内の `tsc` を tsrs へ自動切り替え（[ツールチェーン](docs/toolchain.md)、互換性に制限あり）
 
@@ -53,7 +55,7 @@ tnpm update                  # 宣言されたバージョン範囲内で更新
 tnpm upgrade                 # tnpm 本体を最新安定版に更新
 ```
 
-分離配置を試す場合は `tnpm install --node-linker=isolated` を使用します。永続化する場合は `~/.npmrc` に `node-linker=isolated` を記述してください。共有ストアの保存先は `store-dir=~/.tnpm/cache`（既定値）で変更できます。制限事項は [配置方式と共有ストア](docs/install-and-lockfile.md) を参照してください。
+分離配置が既定です。従来の巻き上げ配置は `tnpm install --node-linker=hoisted` または `.npmrc` の `node-linker=hoisted` で選択できます。共有ストアの保存先は `store-dir=~/.tnpm/cache`（既定値）で変更できます。制限事項は [配置方式と共有ストア](docs/install-and-lockfile.md) を参照してください。
 
 詳しいコマンド、エイリアス、オプションは [コマンドリファレンス](docs/commands.md)・[全オプション](docs/cli.md) または `tnpm --help` を参照してください。
 

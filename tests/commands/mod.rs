@@ -4,6 +4,7 @@ mod audit;
 mod auth;
 mod cache;
 mod config;
+mod defaults;
 mod engine;
 mod explain;
 mod extended_install;

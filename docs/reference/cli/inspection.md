@@ -51,6 +51,15 @@ lockfile にあるレジストリ依存を対象レジストリの Bulk Advisory
 
 自動修正機能（`audit fix`）はありません。`--offline` は拒否します。local / Git / URL tarball / workspace 自体は対象外です。
 
+## `verify`
+
+```sh
+tnpm verify
+tnpm verify --json
+```
+
+hidden lockfile の `tnpmFiles` fingerprint とインストール済みファイルを比較し、共有ストアの `files-v1` オブジェクトと `files-index-v1` の参照先を検査します。不整合があれば終了コード 1 です。
+
 ## `fund`
 
 ```sh

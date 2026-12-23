@@ -59,6 +59,7 @@ pub struct Options {
     pub workspaces: bool,
     pub no_workspaces: bool,
     pub workspace: Vec<String>,
+    pub filter: Vec<String>,
     pub trust: Vec<String>,
     pub parallel: bool,
     pub topological: bool,
@@ -105,9 +106,13 @@ const COMMANDS: &[&str] = &[
     "pack",
     "publish",
     "dist-tag",
+    "verify",
 ];
 
-const HELP: &str = "tnpm - A fast, small npm-compatible package manager\n\nUsage: tnpm [OPTIONS] <COMMAND|SCRIPT> [ARGS...]\n\nCommands:\n  ls (alias: list), fund, version, upgrade, view (alias: info, show, v), get, cache\n  install (alias: i, add)\n  uninstall (alias: remove, rm)\n  exec (alias: x)\n  explain (alias: why), rebuild (alias: rb), audit\n  ci (alias: clean-install, ic), init\n  create\n  alias create, alias delete\n  outdated, update (alias: u, up), prune, run (alias: run-script)\n  dist-tag (alias: dist-tags)\n  more aliases: in, inst, un, r, u, up, rb, list, info, show, v, ic, clean-install\n\nOptions:\n  --json  --no-cache  --registry <URL>  --prefix <PATH>\n  --global, -g  --workspace, -w <NAME|PATH>  --workspaces  --no-workspaces\n  --engine <node|bun>  --engine-strict  --trust <PACKAGE>\n  --parallel  --topological  --concurrency <N>  --audit-level <LEVEL>\n  --userconfig <PATH>  --globalconfig <PATH>  --latest\n  --node-linker <hoisted|isolated>  --store-dir <PATH>\n  --package-import-method <auto|hardlink|copy|clone-or-copy>\n  --all, -a  --depth <N>  --preid <ID>  --no-git-tag-version\n  --allow-same-version  --ignore-scripts  --legacy-peer-deps\n  --no-legacy-peer-deps  --strict-peer-deps  --force, -f\n  --offline  --save-dev, -D  --save-optional, -O  --save-prod, -P\n  --save-exact, -E  --no-save  --save, -S\n  --package-lock-only  --omit <TYPES>  --include <TYPES>  --only <prod|dev>\n  --production  --if-present  --no-audit  --no-fund  --no-progress\n  --silent, -s  --quiet, -q  --loglevel <LEVEL>  --color[=auto|always|never]\n  --yes, -y  --call, -c <COMMAND>  --package, -p <PACKAGE>  --plain\n  -h, --help  -V, --version, -v\n";
+const HELP: &str = "tnpm - A fast, small npm-compatible package manager\n\nUsage: tnpm [OPTIONS] <COMMAND|SCRIPT> [ARGS...]\n\nCommands:\n  ls (alias: list), fund, version, upgrade, view (alias: info, show, v), get, cache\n  install (alias: i, add)\n  uninstall (alias: remove, rm)\n  exec (alias: x)\n  explain (alias: why), rebuild (alias: rb), audit\n  ci (alias: clean-install, ic), init\n  create\n  alias create, alias delete\n  outdated, update (alias: u, up), prune, run (alias: run-script)\n  dist-tag (alias: dist-tags)\n  more aliases: in, inst, un, r, u, up, rb, list, info, show, v, ic, clean-install\n\nOptions:\n  --json  --no-cache  --registry <URL>  --prefix <PATH>\n  --global, -g  --workspace, -w <NAME|PATH>  --workspaces, -r  --no-workspaces
+  --filter, -F <SELECTOR>  --minimum-release-age <MINUTES>
+  --advisory-check <off|on|required>  --security-scanner <PACKAGE>
+  --build-sandbox  --no-build-sandbox\n  --engine <node|bun>  --engine-strict  --trust <PACKAGE>\n  --parallel  --topological  --concurrency <N>  --audit-level <LEVEL>\n  --userconfig <PATH>  --globalconfig <PATH>  --latest\n  --node-linker <hoisted|isolated>  --store-dir <PATH>\n  --package-import-method <auto|hardlink|copy|clone-or-copy>\n  --all, -a  --depth <N>  --preid <ID>  --no-git-tag-version\n  --allow-same-version  --ignore-scripts  --legacy-peer-deps\n  --no-legacy-peer-deps  --strict-peer-deps  --force, -f\n  --offline  --save-dev, -D  --save-optional, -O  --save-prod, -P\n  --save-exact, -E  --no-save  --save, -S\n  --package-lock-only  --omit <TYPES>  --include <TYPES>  --only <prod|dev>\n  --production  --if-present  --no-audit  --no-fund  --no-progress\n  --silent, -s  --quiet, -q  --loglevel <LEVEL>  --color[=auto|always|never]\n  --yes, -y  --call, -c <COMMAND>  --package, -p <PACKAGE>  --plain\n  -h, --help  -V, --version, -v\n";
 
 const PUBLISH_HELP: &str = "\nAuthentication and publication:\n  login, adduser, logout, whoami\n  pack [DIRECTORY], publish [DIRECTORY]\n  dist-tag <ls [PACKAGE]|add PACKAGE@VERSION [TAG]|rm PACKAGE TAG>\n  --auth-type <web|legacy>  --scope <SCOPE>  --otp <CODE>\n  --tag <TAG>  --access <public|restricted>  --dry-run\n  --pack-destination <PATH>\n";
 
@@ -208,6 +213,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                     | "-p"
                     | "--workspace"
                     | "-w"
+                    | "--filter"
+                    | "-F"
+                    | "--minimum-release-age"
+                    | "--advisory-check"
+                    | "--advisory-url"
+                    | "--security-scanner"
                     | "--trust"
                     | "--concurrency"
                     | "--audit-level"
@@ -337,6 +348,35 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
                 "--workspace" | "-w" => options
                     .workspace
                     .push(value.context("--workspace requires a value")?),
+                "--filter" | "-F" => options
+                    .filter
+                    .push(value.context("--filter requires a value")?),
+                "--recursive" | "-r" => {
+                    let enabled = boolean(name, inline, true)?;
+                    options.workspaces = enabled;
+                    options.no_workspaces = !enabled;
+                }
+                "--minimum-release-age"
+                | "--advisory-check"
+                | "--advisory-url"
+                | "--security-scanner" => {
+                    options.config.push((
+                        name.trim_start_matches("--").into(),
+                        value.context("option requires a value")?,
+                    ));
+                }
+                "--build-sandbox" | "--sandbox-builds" => {
+                    let enabled = boolean(name, inline, true)?;
+                    options
+                        .config
+                        .push(("build-sandbox".into(), enabled.to_string()));
+                }
+                "--no-build-sandbox" | "--no-sandbox-builds" => {
+                    let enabled = boolean(name, inline, true)?;
+                    options
+                        .config
+                        .push(("build-sandbox".into(), (!enabled).to_string()));
+                }
                 "--trust" => options
                     .trust
                     .push(value.context("--trust requires a value")?),
@@ -666,6 +706,17 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Option<Op
         && (!options.arguments.is_empty() || !options.passthrough.is_empty())
     {
         bail!("audit does not accept arguments; automatic fixes are not supported");
+    }
+    if options.command == "verify"
+        && (!options.arguments.is_empty() || !options.passthrough.is_empty())
+    {
+        bail!("verify does not accept arguments");
+    }
+    if !options.filter.is_empty() && !options.workspaces && options.workspace.is_empty() {
+        options.workspaces = true;
+    }
+    if options.no_workspaces && !options.filter.is_empty() {
+        bail!("--no-workspaces cannot be combined with --filter");
     }
     if (options.parallel || options.topological)
         && !options.workspaces

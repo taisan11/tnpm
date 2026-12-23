@@ -255,6 +255,7 @@ fn malformed_trust_is_rejected_before_running_root_scripts() {
 #[test]
 fn rebuild_rejects_symlink_escapes_and_preserves_script_exit_codes() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("custom", r#", "scripts":{"install":"exit 7"}"#);
     f.file(
         "package.json",

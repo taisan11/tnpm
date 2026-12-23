@@ -91,9 +91,7 @@ tnpm prune --all
 
 `node_modules` 内の余剰パッケージを削除します。`--all` / `-a` はディレクトリ全体を削除し、manifest・lockfile・共有キャッシュは保持します。`--all` にパッケージ指定や `--omit` は併用しません。
 
-::: warning isolated の制限
-`node-linker=isolated` では通常の `prune` と `rebuild` は未対応です。`tnpm install` による再構築、または `tnpm prune --all` を使用してください。
-:::
+`node-linker=isolated`（既定）でも通常の `prune` と `rebuild` を利用できます。`prune --all` は `node_modules` 全体を削除します。
 
 ## グローバル操作
 

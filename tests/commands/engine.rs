@@ -103,6 +103,7 @@ mod unix {
     #[test]
     fn install_switch_rebuilds_trusted_dependency_scripts() {
         let (f, path) = fixture();
+        f.hoisted();
         let record = "require('fs').appendFileSync('engine.txt', (process.env.TNPM_TEST_ENGINE || 'node') + '\\n');";
         let dep = f.package_files(
             "dep",

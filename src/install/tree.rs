@@ -469,6 +469,7 @@ fn run_dependency_hooks(
     data: &Value,
     tnpm_spec: bool,
     engine: crate::engine::Engine,
+    sandbox: bool,
 ) -> Result<()> {
     for event in ["preinstall", "install", "postinstall", "prepare"] {
         if event == "prepare" && !tnpm_spec {
@@ -479,14 +480,21 @@ fn run_dependency_hooks(
             continue;
         }
         if native {
-            scripts::native_build(directory, data, scripts::OutputMode::QuietOnSuccess, engine)?;
+            scripts::native_build_with_sandbox(
+                directory,
+                data,
+                scripts::OutputMode::QuietOnSuccess,
+                engine,
+                sandbox,
+            )?;
         } else {
-            scripts::lifecycle_with_mode(
+            scripts::dependency_lifecycle_with_mode(
                 directory,
                 data,
                 event,
                 scripts::OutputMode::QuietOnSuccess,
                 engine,
+                sandbox,
             )?;
         }
     }
@@ -915,6 +923,7 @@ pub(super) async fn materialize(
                     continue;
                 }
                 let engine = ctx.engine;
+                let sandbox = ctx.build_sandbox();
                 let mut results = Vec::with_capacity(tasks.len());
                 for chunk in tasks.chunks(concurrency) {
                     let chunk_results = std::thread::scope(|scope| {
@@ -925,7 +934,9 @@ pub(super) async fn materialize(
                                 let data = &task.data;
                                 let tnpm_spec = task.tnpm_spec;
                                 scope.spawn(move || {
-                                    run_dependency_hooks(directory, data, tnpm_spec, engine)
+                                    run_dependency_hooks(
+                                        directory, data, tnpm_spec, engine, sandbox,
+                                    )
                                 })
                             })
                             .collect();
@@ -967,7 +978,8 @@ pub(super) async fn materialize(
         builds.retain(|path, _| {
             selected.contains(path) && (scripts_enabled || !changed.contains(path))
         });
-        lock.write_hidden(root, manifest, Some(&selected), &builds)?;
+        let files = super::verify::fingerprints(root, lock, &selected)?;
+        lock.write_hidden(root, manifest, Some(&selected), &builds, &files)?;
         profile.mark("hidden_lock_ms");
         Ok(())
     }
@@ -982,12 +994,115 @@ pub(super) async fn materialize(
     Ok(())
 }
 
-pub(super) fn rebuild(ctx: &Context<'_>, root: &Path) -> Result<()> {
-    if super::isolated::active(root) {
-        bail!(
-            "rebuild on isolated installs is not supported yet; run tnpm install to rebuild the layout"
-        );
+fn rebuild_isolated(ctx: &Context<'_>, root: &Path) -> Result<()> {
+    let project = manifest::read(root)?.context("rebuild requires package.json")?;
+    let lock = Lockfile::read(root)?.context("rebuild requires tnpm-lock.json")?;
+    let trust = super::trust::Trust::new(&project, ctx.options)?;
+    let (entries, _) = hidden_entries(root).context("isolated install state is missing")?;
+    let installed: BTreeMap<String, Value> = entries
+        .into_iter()
+        .filter(|(path, _)| !path.is_empty() && lockfile::valid_location(path))
+        .collect();
+    let all: BTreeSet<String> = installed.keys().cloned().collect();
+    let mut targets = BTreeSet::new();
+    if ctx.options.arguments.is_empty() {
+        targets = all.clone();
+    } else {
+        for query in &ctx.options.arguments {
+            let mut found = false;
+            for (path, entry) in &installed {
+                if crate::spec::matches_query(query, path, entry)? {
+                    targets.insert(path.clone());
+                    found = true;
+                }
+            }
+            anyhow::ensure!(found, "no installed dependency matches: {query}");
+        }
     }
+    for path in &all {
+        let entry = &installed[path];
+        if flag(entry, "link") {
+            super::sources::workspace_target(ctx, entry)?;
+        }
+    }
+    let enabled = !ctx.options.ignore_scripts && !ctx.config.enabled("ignore-scripts");
+    let mut builds = build_state(root);
+    let mut count = 0usize;
+    let mut touched = BTreeSet::new();
+    if enabled {
+        let mut detached = false;
+        let mut ordered: Vec<_> = targets.into_iter().collect();
+        ordered.sort_by_cached_key(|p| std::cmp::Reverse(p.matches("node_modules/").count()));
+        for path in ordered {
+            let entry = &installed[&path];
+            let (directory, is_workspace) = if flag(entry, "link") {
+                (super::sources::workspace_target(ctx, entry)?, true)
+            } else {
+                (super::isolated::package_path(root, &path), false)
+            };
+            let Some(data) = manifest::read(&directory)? else {
+                continue;
+            };
+            if !super::trust::Trust::has_scripts(&directory, &data, entry) {
+                continue;
+            }
+            if !trust.allows(entry, &data) {
+                super::trust::Trust::warn(&path, &data);
+                builds.remove(&path);
+                continue;
+            }
+            if !detached {
+                for installed_path in &all {
+                    let installed_entry = &installed[installed_path];
+                    if flag(installed_entry, "link") {
+                        let target = super::sources::workspace_target(ctx, installed_entry)?;
+                        store::detach_tree(&target, 0)?;
+                    } else {
+                        store::detach_tree(
+                            &super::isolated::package_path(root, installed_path),
+                            0,
+                        )?;
+                    }
+                }
+                detached = true;
+            }
+            for event in ["preinstall", "install", "postinstall", "prepare"] {
+                if event == "prepare" && entry.get("tnpmSpec").is_none() {
+                    continue;
+                }
+                if is_workspace {
+                    ctx.lifecycle(&directory, &data, event)?;
+                } else {
+                    ctx.dependency_lifecycle(&directory, &data, event)?;
+                }
+            }
+            if !is_workspace {
+                touched.insert(path.clone());
+            }
+            builds.insert(
+                path.clone(),
+                build_fingerprint(ctx, entry, &data, &directory),
+            );
+            count += 1;
+        }
+    }
+    if !touched.is_empty() {
+        let store = Path::new(ctx.config.get("store-dir").context("missing store-dir")?);
+        for path in &touched {
+            let directory = super::isolated::package_path(root, path);
+            remove_path(&directory.join("node_modules"))?;
+            super::hardlinks::link_package(&directory, store)?;
+        }
+    }
+    super::isolated::refresh(ctx, root, &project, &lock, &all)?;
+    builds.retain(|path, _| all.contains(path));
+    let files = super::verify::fingerprints(root, &lock, &all)?;
+    lock.write_hidden(root, &project, Some(&all), &builds, &files)?;
+    summary(ctx.options, "rebuilt", count);
+    Ok(())
+}
+
+pub(super) fn rebuild(ctx: &Context<'_>, root: &Path) -> Result<()> {
     anyhow::ensure!(
         ctx.options.passthrough.is_empty(),
         "unexpected arguments after --"
@@ -996,6 +1111,9 @@ pub(super) fn rebuild(ctx: &Context<'_>, root: &Path) -> Result<()> {
         !ctx.options.lock_only,
         "rebuild does not support --package-lock-only"
     );
+    if super::isolated::active(root) {
+        return rebuild_isolated(ctx, root);
+    }
     let project = manifest::read(root)?.context("rebuild requires package.json")?;
     let trust = super::trust::Trust::new(&project, ctx.options)?;
     let mut installed = snapshot(ctx, root)?;
@@ -1065,7 +1183,11 @@ pub(super) fn rebuild(ctx: &Context<'_>, root: &Path) -> Result<()> {
                 if event == "prepare" && entry.get("tnpmSpec").is_none() {
                     continue;
                 }
-                ctx.lifecycle(&directory, &data, event)?;
+                if flag(entry, "link") {
+                    ctx.lifecycle(&directory, &data, event)?;
+                } else {
+                    ctx.dependency_lifecycle(&directory, &data, event)?;
+                }
             }
             builds.insert(
                 path.clone(),
@@ -1082,8 +1204,89 @@ pub(super) fn rebuild(ctx: &Context<'_>, root: &Path) -> Result<()> {
     let paths = refreshed.packages.keys().cloned().collect();
     link_bins(ctx, root, &paths, &refreshed)?;
     builds.retain(|path, _| refreshed.packages.contains_key(path));
-    refreshed.write_hidden(root, &project, None, &builds)?;
+    let files = super::verify::fingerprints(root, &refreshed, &paths)?;
+    refreshed.write_hidden(root, &project, None, &builds, &files)?;
     summary(ctx.options, "rebuilt", count);
+    Ok(())
+}
+
+fn prune_isolated(ctx: &Context<'_>, root: &Path) -> Result<()> {
+    if ctx.options.lock_only {
+        bail!("prune --package-lock-only is not supported");
+    }
+    let manifest = manifest::read(root)?.context("package.json not found")?;
+    let (manifest, _) = super::sources::effective(root, &manifest)?;
+    let mut lock = Lockfile::read(root)?.context("prune requires tnpm-lock.json")?;
+    let (entries, _) = hidden_entries(root).context("isolated install state is missing")?;
+    let installed: BTreeMap<String, Value> = entries
+        .into_iter()
+        .filter(|(path, _)| !path.is_empty() && lockfile::valid_location(path))
+        .collect();
+    let all: BTreeSet<String> = installed.keys().cloned().collect();
+    let used = lock.reachable_with(&manifest, false, ctx.peer_policy())?;
+    let mut retained = BTreeSet::new();
+    let mut removed = 0usize;
+    for path in &all {
+        let entry = &installed[path];
+        let filtered = !ctx.options.arguments.is_empty()
+            && !ctx
+                .options
+                .arguments
+                .iter()
+                .any(|name| name == lockfile::name_at(path));
+        if (!used.contains(path) || ctx.omit(entry)) && !filtered {
+            if !flag(entry, "link") {
+                remove_path(&super::isolated::package_path(root, path))?;
+            }
+            removed += 1;
+        } else {
+            retained.insert(path.clone());
+        }
+    }
+    // Remove extraneous top-level entries that were not installed by tnpm.
+    let direct: BTreeSet<String> = retained
+        .iter()
+        .filter(|path| path.matches("node_modules/").count() == 1)
+        .map(|path| lockfile::name_at(path).to_owned())
+        .collect();
+    if let Ok(entries) = fs::read_dir(root.join("node_modules")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            if name.starts_with('@') && entry.path().is_dir() {
+                let mut remaining = 0usize;
+                for child in fs::read_dir(entry.path())?.flatten() {
+                    let package = format!("{name}/{}", child.file_name().to_string_lossy());
+                    if direct.contains(&package) {
+                        remaining += 1;
+                    } else {
+                        remove_path(&child.path())?;
+                        removed += 1;
+                    }
+                }
+                if remaining == 0 {
+                    remove_path(&entry.path())?;
+                }
+            } else if !direct.contains(&name) {
+                remove_path(&entry.path())?;
+                removed += 1;
+            }
+        }
+    }
+    super::isolated::refresh(ctx, root, &manifest, &lock, &retained)?;
+    lock.packages
+        .retain(|path, _| path.is_empty() || used.contains(path));
+    lock.classify_with(&manifest, ctx.peer_policy());
+    if !ctx.options.no_save {
+        lock.write(root, &manifest)?;
+    }
+    let mut builds = build_state(root);
+    builds.retain(|path, _| retained.contains(path));
+    let files = super::verify::fingerprints(root, &lock, &retained)?;
+    lock.write_hidden(root, &manifest, Some(&retained), &builds, &files)?;
+    summary(ctx.options, "removed", removed);
     Ok(())
 }
 
@@ -1092,9 +1295,7 @@ pub(super) fn prune(ctx: &Context<'_>, root: &Path) -> Result<()> {
         bail!("prune --package-lock-only is not supported");
     }
     if !ctx.options.all && super::isolated::active(root) {
-        bail!(
-            "prune on isolated installs is not supported yet; run tnpm install to refresh dependencies"
-        );
+        return prune_isolated(ctx, root);
     }
     if ctx.options.all {
         if !ctx.options.arguments.is_empty() || ctx.options.omit.is_some() || ctx.options.production

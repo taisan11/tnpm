@@ -243,6 +243,7 @@ fn nested_lifecycle_invocations_do_not_repeat_build_version_footer() {
 fn install_logs_short_phase_counters_on_stderr() {
     use std::collections::BTreeMap;
     let f = Fixture::new();
+    f.hoisted();
     f.single("app", r#", "dependencies":{"child":"1"}"#);
     f.single("child", "");
     f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);

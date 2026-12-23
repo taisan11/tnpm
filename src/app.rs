@@ -67,10 +67,13 @@ pub fn run(mut options: Options) -> Result<()> {
             }
             root = workspace_root;
         }
-        if !options.no_workspaces && (options.workspaces || !options.workspace.is_empty()) {
-            let data = crate::manifest::read(&root)?.context("workspaces require package.json")?;
+        if !options.no_workspaces
+            && (options.workspaces || !options.workspace.is_empty() || !options.filter.is_empty())
+        {
+            let data = crate::manifest::read(&root)?.unwrap_or_else(crate::json::Value::object);
             let workspaces = crate::workspaces::discover(&root, &data)?;
-            let selected = crate::workspaces::selected(&workspaces, &options.workspace)?;
+            let selected =
+                crate::workspaces::select(&workspaces, &options.workspace, &options.filter)?;
             anyhow::ensure!(!selected.is_empty(), "no workspaces found");
             if options.command == "run" {
                 let config = config::Config::load(&root, &options)?;
@@ -116,7 +119,7 @@ pub fn run(mut options: Options) -> Result<()> {
         "run" => commands::run::run(&root, &options, &config),
         "init" => commands::init::run(&root, &options),
         "view" | "install" | "uninstall" | "ci" | "exec" | "create" | "outdated" | "update"
-        | "prune" | "rebuild" | "audit" => {
+        | "prune" | "rebuild" | "audit" | "verify" => {
             let runtime = runtime()?;
             profile.mark("runtime_setup_ms");
             let result = runtime.block_on(async {

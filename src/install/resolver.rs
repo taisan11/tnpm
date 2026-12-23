@@ -209,51 +209,6 @@ fn preserves_dependencies(
     valid
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hoisting_does_not_activate_incompatible_optional_peer() {
-        let mut lock = Lockfile::default();
-        lock.packages.insert(
-            "".into(),
-            Value::parse(r#"{"dependencies":{"vite":"8","cli":"1"}}"#).unwrap(),
-        );
-        lock.packages.insert(
-            "node_modules/vite".into(),
-            Value::parse(
-                r#"{"version":"8.4.5","peerDependencies":{"esbuild":"^0.27.0 || ^0.28.0"},"peerDependenciesMeta":{"esbuild":{"optional":true}}}"#,
-            )
-            .unwrap(),
-        );
-        lock.packages.insert(
-            "node_modules/cli".into(),
-            Value::parse(r#"{"version":"1.0.0","dependencies":{"esbuild":"^0.25.10"}}"#).unwrap(),
-        );
-        let mut dependents = Dependents::default();
-        for path in ["", "node_modules/vite", "node_modules/cli"] {
-            index_package(&lock, &mut dependents, path);
-        }
-        let entry = Value::parse(r#"{"name":"esbuild","version":"0.25.12"}"#).unwrap();
-        assert!(!preserves_dependencies(
-            &mut lock,
-            &dependents,
-            "node_modules/esbuild",
-            &entry,
-            "esbuild"
-        ));
-        assert!(preserves_dependencies(
-            &mut lock,
-            &dependents,
-            "node_modules/cli/node_modules/esbuild",
-            &entry,
-            "esbuild"
-        ));
-        assert!(!lock.packages.contains_key("node_modules/esbuild"));
-    }
-}
-
 pub(super) async fn resolve(
     ctx: &Context<'_>,
     manifest: &Value,
@@ -468,4 +423,49 @@ pub(super) async fn resolve(
     pipeline.report(&mut profile);
     profile.mark("prefetch_tail_ms");
     Ok(lock)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hoisting_does_not_activate_incompatible_optional_peer() {
+        let mut lock = Lockfile::default();
+        lock.packages.insert(
+            "".into(),
+            Value::parse(r#"{"dependencies":{"vite":"8","cli":"1"}}"#).unwrap(),
+        );
+        lock.packages.insert(
+            "node_modules/vite".into(),
+            Value::parse(
+                r#"{"version":"8.4.5","peerDependencies":{"esbuild":"^0.27.0 || ^0.28.0"},"peerDependenciesMeta":{"esbuild":{"optional":true}}}"#,
+            )
+            .unwrap(),
+        );
+        lock.packages.insert(
+            "node_modules/cli".into(),
+            Value::parse(r#"{"version":"1.0.0","dependencies":{"esbuild":"^0.25.10"}}"#).unwrap(),
+        );
+        let mut dependents = Dependents::default();
+        for path in ["", "node_modules/vite", "node_modules/cli"] {
+            index_package(&lock, &mut dependents, path);
+        }
+        let entry = Value::parse(r#"{"name":"esbuild","version":"0.25.12"}"#).unwrap();
+        assert!(!preserves_dependencies(
+            &mut lock,
+            &dependents,
+            "node_modules/esbuild",
+            &entry,
+            "esbuild"
+        ));
+        assert!(preserves_dependencies(
+            &mut lock,
+            &dependents,
+            "node_modules/cli/node_modules/esbuild",
+            &entry,
+            "esbuild"
+        ));
+        assert!(!lock.packages.contains_key("node_modules/esbuild"));
+    }
 }

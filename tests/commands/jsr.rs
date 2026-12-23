@@ -77,7 +77,9 @@ fn jsr_outdated_update_and_view_use_the_compatibility_identity() {
 #[test]
 fn jsr_transitive_dependencies_and_peers_use_existing_resolution() {
     let f = Fixture::new();
+    f.hoisted();
     setup(&f);
+    f.hoisted();
     f.single("parent", r#", "dependencies":{"@demo/math":"jsr:@demo/math@^1"},"peerDependencies":{"@demo/math":"jsr:@demo/math@^1"}"#);
     f.file("package.json", r#"{"dependencies":{"parent":"1"}}"#);
     f.ok(&["install", "--strict-peer-deps", "--ignore-scripts"]);

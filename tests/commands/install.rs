@@ -92,6 +92,7 @@ fn packages_without_integrity_never_reuse_extracted_cache() {
 #[test]
 fn install_lock_ci_bins_scripts_update_uninstall_and_prune() {
     let f = Fixture::new();
+    f.hoisted();
     let shared1 = f.package("shared", "1.0.0", "");
     let shared2 = f.package("shared", "2.0.0", "");
     let app = f.package(
@@ -298,6 +299,7 @@ fn failed_optional_payload_prunes_its_dependencies_in_both_linkers() {
 #[test]
 fn optional_platform_failures_and_shared_dev_dependencies() {
     let f = Fixture::new();
+    f.hoisted();
     let common = f.package("common", "1.0.0", "");
     let prod = f.package("prod", "1.0.0", r#", "dependencies":{"common":"1"}"#);
     let dev = f.package("dev", "1.0.0", r#", "dependencies":{"common":"1"}"#);
@@ -422,7 +424,9 @@ fn hidden_lock_preserves_installed_entries_and_excludes_omitted_packages() {
 #[test]
 fn stale_hidden_lock_is_not_trusted() {
     let f = Fixture::new();
+    f.hoisted();
     f.file(".npmrc", "package-import-method=copy\n");
+    f.hoisted();
     f.single("app", "");
     f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
     f.ok(&["install", "--ignore-scripts"]);
@@ -481,7 +485,9 @@ fn refuses_symlinked_node_modules_and_runs_dependency_hooks() {
 #[test]
 fn offline_install_reuses_packages_and_never_falls_back_to_network() {
     let f = Fixture::new();
+    f.hoisted();
     f.file(".npmrc", "legacy-peer-deps=false\n");
+    f.hoisted();
     f.single("plugin", r#", "peerDependencies":{"host":"1"}"#);
     f.single("host", "");
     f.file("package.json", r#"{"dependencies":{"plugin":"1"}}"#);
@@ -530,6 +536,7 @@ fn prune_all_resets_only_node_modules_and_supports_both_flags() {
 #[test]
 fn package_cache_rejects_different_integrity_and_missing_cache_offline() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("app", "");
     f.file("package.json", r#"{"dependencies":{"app":"1"}}"#);
     f.ok(&["install", "--ignore-scripts"]);

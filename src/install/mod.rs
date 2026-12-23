@@ -14,6 +14,7 @@ use rustc_hash::FxHashMap;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs, path::Path};
 
+mod advisory;
 mod audit;
 mod bundles;
 mod context;
@@ -30,6 +31,7 @@ mod store;
 mod tree;
 mod trust;
 mod update;
+mod verify;
 
 use context::Context;
 use resolver::{descriptor, resolve};
@@ -184,6 +186,7 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
         "prune" => return tree::prune(&ctx, root),
         "rebuild" => return tree::rebuild(&ctx, root),
         "audit" => return audit::run(&ctx, root).await,
+        "verify" => return verify::run(&ctx, root),
         _ => {}
     }
     if !options.passthrough.is_empty() {
@@ -248,6 +251,7 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
                 }
             }
         }
+        advisory::check(&ctx, &manifest, &lock).await?;
         materialize(&ctx, root, &manifest, &lock, true).await?;
         if !options.no_save && !root.join("tnpm-lock.json").try_exists()? {
             lock.write(root, &manifest)?;
@@ -285,14 +289,19 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
             direct.insert(lockfile::child("", name));
         }
     }
-    let selected = if options.workspaces || !options.workspace.is_empty() {
-        crate::workspaces::selected(&ctx.workspaces.borrow(), &options.workspace)?
+    let selected =
+        if options.workspaces || !options.workspace.is_empty() || !options.filter.is_empty() {
+            crate::workspaces::select(
+                &ctx.workspaces.borrow(),
+                &options.workspace,
+                &options.filter,
+            )?
             .iter()
             .map(|w| root.join(&w.relative))
             .collect::<Vec<_>>()
-    } else {
-        vec![root.to_owned()]
-    };
+        } else {
+            vec![root.to_owned()]
+        };
     let mut edits = selected
         .into_iter()
         .map(|target| {
@@ -441,6 +450,9 @@ async fn run_inner(root: &Path, options: &Options, config: &Config) -> Result<()
     )
     .await?;
     profile.mark("resolve_ms");
+    if options.command != "runner-import" {
+        advisory::check(&ctx, &effective, &lock).await?;
+    }
     if !options.no_save {
         if options.command == "uninstall"
             || (options.command == "install" && !options.arguments.is_empty())
@@ -697,6 +709,7 @@ async fn exec(ctx: &Context<'_>, root: &Path, project: Option<Value>) -> Result<
         Lockfile::read(&cache_root)?
     };
     let lock = resolve(ctx, &manifest, old, false, FxHashMap::default()).await?;
+    advisory::check(ctx, &manifest, &lock).await?;
     lock.write(&cache_root, &manifest)?;
     materialize(ctx, &cache_root, &manifest, &lock, false).await?;
     let extra = cache_root.join("node_modules/.bin");

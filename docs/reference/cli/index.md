@@ -22,6 +22,7 @@ tnpm は組み込みコマンドを優先して解釈します。最初の名前
 | [`view`](./inspection.md#view) | — | レジストリのメタデータ |
 | [`explain`](./inspection.md#explain) | `why` | 依存の要求元と経路（別名 `why`） |
 | [`audit`](./inspection.md#audit) | — | 脆弱性 advisory の照会 |
+| [`verify`](./inspection.md#verify) | — | インストール済みファイルと共有ストアの整合性検証 |
 | [`fund`](./inspection.md#fund) | — | funding URL の列挙 |
 | [`login` / `adduser`](./publishing.md#login) | — | レジストリ認証 |
 | [`logout` / `whoami`](./publishing.md#logout) | — | 認証解除・ユーザー確認 |

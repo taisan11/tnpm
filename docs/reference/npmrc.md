@@ -22,7 +22,12 @@ tnpm は npm 形式のフラットな INI 設定を読み、実装が使用す�
 | `registry` | `https://registry.npmjs.org/` | npm レジストリの URL |
 | `@jsr:registry` | `https://npm.jsr.io/` | JSR 専用の npm 互換配布レジストリ。通常の `--registry` に影響されない |
 | `@scope:registry` | 未設定 | スコープごとのレジストリ。`--registry` を明示した場合は CLI が優先 |
-| `node-linker` | `hoisted` | `hoisted` または `isolated`。CLI: `--node-linker` |
+| `node-linker` | `isolated` | `isolated`（分離配置）または `hoisted`。CLI: `--node-linker` |
+| `minimum-release-age` | `720` | 公開後の待機時間（分）。0 で無効。CLI: `--minimum-release-age` |
+| `advisory-check` | `on` | OSV の既知マルウェア照合。`off` / `on` / `required`。CLI: `--advisory-check` |
+| `advisory-url` | `https://api.osv.dev/v1/querybatch` | OSV 互換の照合エンドポイント。CLI: `--advisory-url` |
+| `security-scanner` | 空 | Bun 互換セキュリティスキャナーのパッケージ名またはパス。CLI: `--security-scanner` |
+| `build-sandbox` | `false` | 依存ビルドをサンドボックス化。CLI: `--build-sandbox` / `--no-build-sandbox` |
 | `store-dir` | `~/.tnpm/cache` | 共通ストアの親ディレクトリ。**展開後に絶対パス必須**。CLI: `--store-dir` |
 | `cache` | `~/.npm` | npm 互換設定として読み込み・表示。tnpm の主なキャッシュの保存先を変更するキーではない |
 | `prefix` | 通常 `/usr/local`。`-g` の既定は Unix で `~/.local`、Windows で `%LOCALAPPDATA%\Programs\tnpm` | グローバル配置や設定ファイル参照で使用 |
@@ -45,14 +50,14 @@ tnpm は npm 形式のフラットな INI 設定を読み、実装が使用す�
 
 ## 推奨例: 共有ストア＋分離インストール
 
-全プロジェクトの既定値を変更するには、ユーザーの `~/.npmrc` に次を追加します。
+`isolated` は既定の配置方式です。`hoisted` に切り替える場合は `node-linker=hoisted` を指定します。
 
 ```ini
 node-linker=isolated
 store-dir=~/.tnpm/cache
 ```
 
-`isolated` は `node_modules/.tnpm/` にパッケージ実体を置き、ファイル単位のハードリンクで共有します。Windows の依存ディレクトリは Junction、Linux/macOS は symlink です。**ストアとプロジェクトが別ボリュームの場合は失敗し、コピーへのフォールバックはありません。** 直接ファイルを編集すると他のインストールにも影響し得ます。
+`isolated`（既定）は `node_modules/.tnpm/` にパッケージ実体を置き、ファイル単位のハードリンクで共有します。Windows の依存ディレクトリは Junction、Linux/macOS は symlink です。**ストアとプロジェクトが別ボリュームの場合は失敗し、コピーへのフォールバックはありません。** 直接ファイルを編集すると他のインストールにも影響し得ます。
 
 詳しくは [配置方式](../install-and-lockfile.md#配置方式と共有ストア) と [ストア設計](/architecture/storage) を参照してください。
 

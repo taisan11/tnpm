@@ -32,6 +32,7 @@ fn bare_and_named_tarball_urls_are_pinned_and_reinstalled_offline() {
 #[test]
 fn remote_sources_include_transitive_urls_and_respect_authentication() {
     let f = Fixture::new();
+    f.hoisted();
     f.package("child", "1.0.0", "");
     let child = format!("{}tar/child-1.0.0.tgz", f.url);
     f.package(
@@ -46,6 +47,7 @@ fn remote_sources_include_transitive_urls_and_respect_authentication() {
             f.url.trim_start_matches("http://").trim_end_matches('/')
         ),
     );
+    f.hoisted();
     let url = format!("{}tar/parent-1.0.0.tgz", f.url);
     f.ok(&["add", &url, "--ignore-scripts"]);
     assert!(f.root.join("node_modules/child/package.json").is_file());

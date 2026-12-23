@@ -41,7 +41,69 @@ fn may_contain_match(pattern: &WorkspacePattern, dir: &str) -> bool {
         || prefix.starts_with(&format!("{dir}/"))
 }
 
-fn parse_patterns(data: &Value) -> Result<Option<Vec<WorkspacePattern>>> {
+fn yaml_scalar(raw: &str) -> String {
+    let raw = raw.trim();
+    if let Some(quote @ ('\'' | '"')) = raw.chars().next()
+        && let Some(end) = raw[1..].find(quote)
+    {
+        return raw[1..1 + end].to_owned();
+    }
+    raw.split(" #").next().unwrap_or(raw).trim().to_owned()
+}
+
+fn yaml_workspace_patterns(root: &Path) -> Result<Option<Vec<String>>> {
+    for name in ["pnpm-workspace.yaml", "tnpm-workspace.yaml"] {
+        let path = root.join(name);
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(error).with_context(|| format!("could not read {}", path.display()));
+            }
+        };
+        let mut patterns = Vec::new();
+        let mut in_packages = false;
+        for raw in text.lines() {
+            let line = raw.trim_end();
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let indent = line.len() - line.trim_start().len();
+            if indent == 0 {
+                if let Some(rest) = line.strip_prefix("packages:") {
+                    in_packages = true;
+                    let rest = rest.trim();
+                    if rest.starts_with('[') && rest.ends_with(']') {
+                        for item in rest[1..rest.len() - 1].split(',') {
+                            let item = yaml_scalar(item);
+                            if !item.is_empty() {
+                                patterns.push(item);
+                            }
+                        }
+                        in_packages = false;
+                    }
+                } else {
+                    in_packages = false;
+                }
+                continue;
+            }
+            if in_packages && let Some(item) = trimmed.strip_prefix('-') {
+                let item = yaml_scalar(item);
+                if !item.is_empty() {
+                    patterns.push(item);
+                }
+            }
+        }
+        return Ok(Some(patterns));
+    }
+    Ok(None)
+}
+
+pub fn patterns(root: &Path, data: &Value) -> Result<Option<Vec<String>>> {
+    if let Some(patterns) = yaml_workspace_patterns(root)? {
+        return Ok(Some(patterns));
+    }
     let Some(patterns) = data.get("workspaces") else {
         return Ok(None);
     };
@@ -49,10 +111,22 @@ fn parse_patterns(data: &Value) -> Result<Option<Vec<WorkspacePattern>>> {
     let Value::Array(patterns) = patterns else {
         bail!("workspaces must be an array of patterns");
     };
-    let patterns = patterns
-        .iter()
-        .map(|p| {
-            let raw = p.string().context("workspace pattern must be a string")?;
+    let mut raw = Vec::with_capacity(patterns.len());
+    for pattern in patterns {
+        raw.push(
+            pattern
+                .string()
+                .context("workspace pattern must be a string")?
+                .to_owned(),
+        );
+    }
+    Ok(Some(raw))
+}
+
+fn parse_patterns(raw: &[String]) -> Result<Vec<WorkspacePattern>> {
+    raw.iter()
+        .map(|raw| {
+            let raw = raw.as_str();
             let (include, raw) = raw.strip_prefix('!').map_or((true, raw), |p| (false, p));
             let raw = raw.strip_prefix("./").unwrap_or(raw).trim_end_matches('/');
             if raw.is_empty()
@@ -74,14 +148,14 @@ fn parse_patterns(data: &Value) -> Result<Option<Vec<WorkspacePattern>>> {
                 literal_prefix,
             })
         })
-        .collect::<Result<Vec<_>>>()?;
-    Ok(Some(patterns))
+        .collect()
 }
 
 pub fn discover(root: &Path, data: &Value) -> Result<Vec<Workspace>> {
-    let Some(patterns) = parse_patterns(data)? else {
+    let Some(raw) = patterns(root, data)? else {
         return Ok(Vec::new());
     };
+    let patterns = parse_patterns(&raw)?;
     fn walk(
         root: &Path,
         relative: &str,
@@ -152,12 +226,11 @@ pub fn discover(root: &Path, data: &Value) -> Result<Vec<Workspace>> {
 
 pub fn root(start: &Path) -> Result<Option<PathBuf>> {
     for candidate in start.ancestors() {
-        let Some(data) = manifest::read(candidate)? else {
+        let data = manifest::read(candidate)?.unwrap_or_else(Value::object);
+        let Some(raw) = patterns(candidate, &data)? else {
             continue;
         };
-        let Some(patterns) = parse_patterns(&data)? else {
-            continue;
-        };
+        let patterns = parse_patterns(&raw)?;
         let Ok(relative) = start.strip_prefix(candidate) else {
             continue;
         };
@@ -212,4 +285,155 @@ pub fn selected<'a>(items: &'a [Workspace], selectors: &[String]) -> Result<Vec<
         }
     }
     Ok(output)
+}
+
+fn workspace_edges(items: &[Workspace]) -> Vec<(usize, usize)> {
+    let mut edges = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        for dep in lockfile::dependencies(&item.manifest, true)
+            .into_iter()
+            .filter(|dep| !dep.peer)
+        {
+            let Some((j, other)) = items.iter().enumerate().find(|(_, w)| w.name == dep.name)
+            else {
+                continue;
+            };
+            let range = dep.spec.strip_prefix("workspace:").unwrap_or(&dep.spec);
+            let matches = dep.spec.starts_with("workspace:")
+                || semver::satisfies(other.manifest.str("version").unwrap_or("0.0.0"), range)
+                    == Some(true);
+            if matches {
+                edges.push((i, j));
+            }
+        }
+    }
+    edges
+}
+
+fn base_matches(item: &Workspace, selector: &str) -> bool {
+    let selector = selector
+        .strip_prefix("./")
+        .unwrap_or(selector)
+        .trim_end_matches('/');
+    if selector.is_empty() {
+        return false;
+    }
+    if selector.contains(['*', '?', '[', ']']) {
+        let Ok(pattern) = Pattern::new(selector) else {
+            return false;
+        };
+        pattern.matches(&item.name)
+            || pattern.matches_with(
+                &item.relative,
+                MatchOptions {
+                    case_sensitive: true,
+                    require_literal_separator: true,
+                    require_literal_leading_dot: true,
+                },
+            )
+    } else {
+        item.name == selector
+            || item.relative == selector
+            || item.relative.starts_with(&format!("{selector}/"))
+    }
+}
+
+pub fn select_filtered<'a>(
+    items: &'a [Workspace],
+    filters: &[String],
+) -> Result<Vec<&'a Workspace>> {
+    if filters.is_empty() {
+        return Ok(items.iter().collect());
+    }
+    let edges = workspace_edges(items);
+    let expand = |selector: &str| -> Result<Vec<usize>> {
+        let selector = selector.trim();
+        if selector.is_empty() {
+            bail!("empty workspace filter");
+        }
+        let (suffix, prefix) = (
+            selector.len() > 3 && selector.ends_with("..."),
+            selector.len() > 3 && selector.starts_with("..."),
+        );
+        let base = if suffix {
+            &selector[..selector.len() - 3]
+        } else if prefix {
+            &selector[3..]
+        } else {
+            selector
+        };
+        let mut set: BTreeSet<usize> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| base_matches(item, base))
+            .map(|(i, _)| i)
+            .collect();
+        if set.is_empty() {
+            bail!("workspace filter matched no packages: {selector}");
+        }
+        if suffix || prefix {
+            let mut queue: Vec<usize> = set.iter().copied().collect();
+            while let Some(current) = queue.pop() {
+                for &(from, to) in &edges {
+                    let next = if suffix {
+                        (to == current).then_some(from)
+                    } else {
+                        (from == current).then_some(to)
+                    };
+                    if let Some(next) = next
+                        && set.insert(next)
+                    {
+                        queue.push(next);
+                    }
+                }
+            }
+        }
+        Ok(set.into_iter().collect())
+    };
+    let mut selected: BTreeSet<usize> = BTreeSet::new();
+    let mut any_positive = false;
+    let mut positives = Vec::new();
+    let mut negatives = Vec::new();
+    for filter in filters {
+        let (negated, selector) = filter
+            .strip_prefix('!')
+            .map_or((false, filter.as_str()), |rest| (true, rest));
+        if negated {
+            negatives.push(selector.to_owned());
+        } else {
+            any_positive = true;
+            positives.push(selector.to_owned());
+        }
+    }
+    if !any_positive {
+        selected.extend(0..items.len());
+    }
+    for selector in positives {
+        selected.extend(expand(&selector)?);
+    }
+    for selector in negatives {
+        for index in expand(&selector)? {
+            selected.remove(&index);
+        }
+    }
+    Ok(selected.into_iter().map(|i| &items[i]).collect())
+}
+
+pub fn select<'a>(
+    items: &'a [Workspace],
+    selectors: &[String],
+    filters: &[String],
+) -> Result<Vec<&'a Workspace>> {
+    if filters.is_empty() {
+        return selected(items, selectors);
+    }
+    let filtered = select_filtered(items, filters)?;
+    if selectors.is_empty() {
+        return Ok(filtered);
+    }
+    let explicit = selected(items, selectors)?;
+    Ok(filtered
+        .into_iter()
+        .filter(|item| explicit.iter().any(|other| other.name == item.name))
+        .collect())
 }

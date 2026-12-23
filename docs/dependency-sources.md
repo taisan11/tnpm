@@ -2,7 +2,7 @@
 
 ## workspaces
 
-ルートの `package.json` に workspace のディレクトリを宣言します。
+ルートの `package.json` の `workspaces`、または `pnpm-workspace.yaml` / `tnpm-workspace.yaml` の `packages:` で workspace のディレクトリを宣言します。
 
 ```json
 {
@@ -14,6 +14,12 @@
 
 `tnpm install` は各 workspace を名前で `node_modules` にリンクし、通常依存・開発依存・optional・peer を共有グラフで解決します。競合するバージョンは workspace 内の `node_modules` に配置します。開発依存は `--omit=dev` で省略でき、ルートの `tnpm-lock.json` で一括管理します。`ci` はルートだけでなく workspace の node_modules も削除・再構築します。workspace 間は通常の一致する SemVer、または `workspace:*` / `workspace:^` / `workspace:~` / `workspace:^1.0.0` で参照できます。
 
+```yaml
+# pnpm-workspace.yaml
+packages:
+  - "packages/*"
+```
+
 ```sh
 tnpm install
 tnpm add typescript -D -w my-package
@@ -22,10 +28,12 @@ tnpm run -w my-package build
 tnpm run --workspaces --if-present test
 tnpm run --workspaces --parallel test
 tnpm run --workspaces --topological --concurrency 4 build
+tnpm run -r --filter "...my-package" build
+tnpm run -r --filter "my-package..." --filter "!docs" build
 tnpm ci --ignore-scripts
 ```
 
-`-w` / `--workspace` は名前・相対ディレクトリ・親ディレクトリで指定でき、複数回指定できます。`--workspaces` は全 workspace が対象です。スクリプト名以降はスクリプトへ転送されるため、選択オプションはスクリプト名より前に指定してください。workspace 内からの `run`、依存追加・削除、`update --latest` はその workspace を暗黙的に選択します。install / ci は選択にかかわらず共有グラフ全体を構築します。通常の update も共有グラフを更新します。
+`-w` / `--workspace` は名前・相対ディレクトリ・親ディレクトリで指定でき、複数回指定できます。`--workspaces` / `-r` / `--recursive` は全 workspace が対象です。`--filter` / `-F` は名前・glob・パスに加え、`pkg...`（そのパッケージと依存先）、`...pkg`（そのパッケージと依存元）、`!selector` の除外を扱います。スクリプト名以降はスクリプトへ転送されるため、選択オプションはスクリプト名より前に指定してください。workspace 内からの `run`、依存追加・削除、`update --latest` はその workspace を暗黙的に選択します。install / ci は選択にかかわらず共有グラフ全体を構築します。通常の update も共有グラフを更新します。
 
 パターンは `*` / `?` / `**` と `!` による除外を扱います。隠しディレクトリ、node_modules、ディレクトリ symlink は探索しません。同名 workspace、不一致のルート直接依存、プロジェクト外へのリンクはエラーです。既存リンクの参照先が宣言と違う場合も拒否します。Windows では Developer Mode など symlink 作成権限が必要です。
 

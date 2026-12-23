@@ -31,7 +31,7 @@ resolver ──► tarball URL / integrity
 
 詳細は [レジストリキャッシュ](../registry-cache.md) と [バイナリ形式](../cache-format.md)。
 
-## hoisted 配置（既定）
+## hoisted 配置（`node-linker=hoisted`）
 
 `node-linker=hoisted` では一般的な `node_modules` 構造へ依存を巻き上げ、競合はネストします。展開済みパッケージを配置するとき、macOS の clonefile・Linux の reflink を可能な範囲で利用し、非対応なら通常コピーします。
 
@@ -48,7 +48,7 @@ project/
 
 ## isolated 配置とファイルストア
 
-`node-linker=isolated` では `node_modules/.tnpm/<id>/node_modules/<package>` に各パッケージ実体を置き、プロジェクトの直接依存と個々の宣言依存を**ディレクトリリンク**で公開します。
+`node-linker=isolated`（既定）では `node_modules/.tnpm/<id>/node_modules/<package>` に各パッケージ実体を置き、プロジェクトの直接依存と個々の宣言依存を**ディレクトリリンク**で公開します。
 
 ```text
 ~/.tnpm/cache/                   (store-dir)
@@ -65,7 +65,8 @@ project/
 - 依存間のディレクトリリンクは Linux/macOS で symlink、Windows で管理者権限不要の **NTFS Junction** を使用します。
 - インストール時 lifecycle は現在、一時的な hoisted 配置で実行し、実行後の最終ファイル内容を SHA-256 で `files-v1/` に登録してからハードリンクします。
 - hardlink は実ファイルを共有します。`node_modules` 内の依存ファイルを**直接書き換えると共有ストアや別プロジェクトにも影響**します。Unix ではストア登録時に書き込み権限を外しますが、Windows は改変防止を保証しません。
-- `isolated` で通常の `prune` / `rebuild` は未対応です。切替時や再インストール時には `node_modules` を再構築します。
+- `isolated` でも `rebuild` と通常の `prune` を利用できます。rebuild は対象を分離してフックを実行し、変更ファイルを `files-v1` に再登録してリンクを張り直します。prune は不要なパッケージ実体とリンクを削除します。
+- インストール時の fingerprint は hidden lockfile の `tnpmFiles` に保存され、`tnpm verify` でインストール済みファイルと `files-v1` / `files-index-v1` の整合性を検査できます。
 
 ```ini
 # ~/.npmrc

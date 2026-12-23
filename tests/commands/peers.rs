@@ -5,12 +5,14 @@ use std::fs;
 fn peer_fixture() -> Fixture {
     let f = Fixture::new();
     f.file(".npmrc", "legacy-peer-deps=false\n");
+    f.hoisted();
     f
 }
 
 #[test]
 fn default_install_fetches_required_peers_and_accepts_conflicts() {
     let f = Fixture::new();
+    f.hoisted();
     f.single("plugin", r#", "peerDependencies":{"host":"^1"}"#);
     f.releases("host", "2.0.0", &[("1.0.0", ""), ("2.0.0", "")]);
     f.file("package.json", r#"{"dependencies":{"plugin":"1"}}"#);

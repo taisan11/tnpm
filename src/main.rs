@@ -17,6 +17,7 @@ mod runner;
 mod scripts;
 mod semver;
 mod spec;
+mod time;
 mod toolchain;
 mod util;
 mod workspaces;

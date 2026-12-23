@@ -204,7 +204,8 @@ pub(super) async fn try_install(
         ctx.progress.complete(Phase::Linking, &path);
     }
     finish_links(ctx, root, manifest, lock, selected)?;
-    lock.write_hidden(root, manifest, Some(selected), &Default::default())?;
+    let files = super::verify::fingerprints(root, lock, selected)?;
+    lock.write_hidden(root, manifest, Some(selected), &Default::default(), &files)?;
     if super::materialize_summary(ctx.options) {
         super::summary(ctx.options, "installed", selected.len());
     }
@@ -470,6 +471,16 @@ pub(super) fn convert(
             super::tree::remove_path(&target.join("node_modules"))?;
         }
     }
+    finish_links(ctx, root, manifest, lock, selected)
+}
+
+pub(super) fn refresh(
+    ctx: &Context<'_>,
+    root: &Path,
+    manifest: &Value,
+    lock: &Lockfile,
+    selected: &BTreeSet<String>,
+) -> Result<()> {
     finish_links(ctx, root, manifest, lock, selected)
 }
 

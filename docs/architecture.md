@@ -33,6 +33,8 @@ src/
     context.rs             実行単位の設定・HTTP client・メタデータのメモ化
     sources.rs             ローカル依存・workspace ソース・Git archive のコミット固定
     audit.rs               設定レジストリごとの Bulk Advisory 検査
+    advisory.rs            OSV 既知マルウェア照合と Bun 互換スキャナーのブリッジ
+    verify.rs              インストール fingerprint と共有ストア整合性検査
     trust.rs               組み込み + root + CLI の lifecycle 許可集合
     bundles.rs             bundled dependency の manifest・物理配置と archive 内パス
     overrides.rs           root overrides と論理祖先の条件伝播
@@ -63,7 +65,8 @@ src/
     remote.rs              HTTP(S) ソース取得・検証・private cache と隔離パッケージ解決
     bridge.rs              Node 同期フック用の常駐ブリッジ（フレーム化 JSON、結果メモ化）
   toolchain.rs             package script の tsc shim と tsrs の展開・起動
-  workspaces.rs            symlink を辿らない workspace 探索・選択
+  workspaces.rs            symlink を辿らない workspace 探索・選択、yaml / filter セレクタ
+  time.rs                  RFC 3339 公開時刻の解析
   global.rs                ユーザー領域のグローバル配置・bin の所有管理
   util/mod.rs              共通ユーティリティのモジュール定義
   util/style/

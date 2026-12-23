@@ -61,6 +61,17 @@ impl<'a> Context<'a> {
     pub(super) fn offline(&self) -> bool {
         self.options.offline || self.config.enabled("offline")
     }
+
+    pub(super) fn minimum_release_age(&self) -> u64 {
+        self.config
+            .get("minimum-release-age")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(720)
+    }
+
+    pub(super) fn build_sandbox(&self) -> bool {
+        self.config.enabled("build-sandbox")
+    }
     pub(super) fn node_version(&self) -> Option<String> {
         if self.node_version.borrow().is_none() {
             *self.node_version.borrow_mut() = Some(super::platform::node_version(
@@ -113,7 +124,7 @@ impl<'a> Context<'a> {
         } else {
             scripts::OutputMode::Inherit
         };
-        self.lifecycle_with_mode(root, manifest, event, mode)
+        self.lifecycle_with_mode(root, manifest, event, mode, false)
     }
 
     pub(super) fn dependency_lifecycle(
@@ -122,7 +133,13 @@ impl<'a> Context<'a> {
         manifest: &Value,
         event: &str,
     ) -> Result<()> {
-        self.lifecycle_with_mode(root, manifest, event, scripts::OutputMode::QuietOnSuccess)
+        self.lifecycle_with_mode(
+            root,
+            manifest,
+            event,
+            scripts::OutputMode::QuietOnSuccess,
+            self.build_sandbox(),
+        )
     }
 
     fn lifecycle_with_mode(
@@ -131,6 +148,7 @@ impl<'a> Context<'a> {
         manifest: &Value,
         event: &str,
         mode: scripts::OutputMode,
+        sandbox: bool,
     ) -> Result<()> {
         let native = event == "install" && scripts::implicit_native(root, manifest);
         if manifest.get("scripts").and_then(|s| s.str(event)).is_none() && !native {
@@ -139,9 +157,9 @@ impl<'a> Context<'a> {
         let label = format!("{} ({event})", root.display());
         self.progress.start(Phase::RunningScripts, &label);
         let result = if native {
-            scripts::native_build(root, manifest, mode, self.engine)
+            scripts::native_build_with_sandbox(root, manifest, mode, self.engine, sandbox)
         } else {
-            scripts::lifecycle_with_mode(root, manifest, event, mode, self.engine)
+            scripts::lifecycle_with_sandbox(root, manifest, event, mode, self.engine, sandbox)
         };
         self.progress.complete(Phase::RunningScripts, &label);
         result
@@ -211,17 +229,23 @@ impl<'a> Context<'a> {
         let authorization = self.config.authorization(&url)?;
         let label = format!("{name}@{spec}");
         self.progress.start(Phase::Resolving, &label);
+        let min_age = self.minimum_release_age();
+        let query = if min_age > 0 {
+            registry::Query::versions_full(spec)
+        } else {
+            registry::Query::versions(spec, latest_only)
+        };
         let result = async {
             if self.offline() {
                 if self.config.authenticated(&url) {
                     bail!("ENOTCACHED: authenticated registry metadata is not cached");
                 }
-                registry::fetch_offline(&url, registry::Query::versions(spec, latest_only))
+                registry::fetch_offline(&url, query)
             } else {
                 registry::fetch_using(
                     url.clone(),
                     authorization.as_ref(),
-                    registry::Query::versions(spec, latest_only),
+                    query,
                     self.options.no_cache || self.config.authenticated(&url),
                     || self.client(&url, false),
                 )
@@ -231,12 +255,39 @@ impl<'a> Context<'a> {
         .await;
         self.progress.complete(Phase::Resolving, &label);
         let package = result?;
+        let time = package.metadata.get("time");
+        let cutoff = min_age.checked_mul(60).map(|seconds| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs().saturating_sub(seconds))
+                .unwrap_or(0)
+        });
         let mut hydrated = Vec::with_capacity(package.versions.len());
         for data in package.versions {
+            if let (Some(cutoff), Some(version)) = (cutoff, data.str("version"))
+                && let Some(published) = time
+                    .and_then(|t| t.get(version))
+                    .and_then(crate::json::Value::string)
+                    .and_then(crate::time::parse_rfc3339)
+                && published > cutoff
+            {
+                continue;
+            }
             hydrated.push(super::bundles::hydrate(self, data).await?);
+        }
+        if hydrated.is_empty() {
+            bail!(
+                "no matching version: {name}@{spec} (all candidates are younger than minimum-release-age={min_age} minutes)"
+            );
         }
         let versions = Rc::new(hydrated);
         self.versions.borrow_mut().insert(key, versions.clone());
+        if min_age > 0 {
+            self.versions.borrow_mut().insert(
+                (name.to_owned(), spec.to_owned(), !latest_only),
+                versions.clone(),
+            );
+        }
         Ok(versions)
     }
 
