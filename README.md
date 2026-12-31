@@ -48,7 +48,7 @@ tnpm add react               # 依存パッケージの追加
 tnpm add jsr:@luca/cases     # JSR パッケージを追加
 tnpm add typescript -D       # 開発用依存として追加
 tnpm run build               # package.json のスクリプトを実行
-tnpm build                   # 組み込みコマンドがなければスクリプトを実行
+tnpm build                   # 組み込みコマンドがなければスクリプト、なければローカル bin を実行
 tnpm x tsc --version         # ローカル bin を実行（なければ取得）
 tnpm outdated                # 更新可能な直接依存を表示
 tnpm update                  # 宣言されたバージョン範囲内で更新

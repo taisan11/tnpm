@@ -148,6 +148,51 @@ fn unknown_commands_run_scripts_and_forward_arguments() {
 }
 
 #[test]
+fn missing_scripts_fall_back_to_local_bins() {
+    let f = Fixture::new();
+    #[cfg(unix)]
+    {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        f.file(
+            "node_modules/.bin/vite",
+            "#!/bin/sh\nprintf 'bin:%s\\n' \"$*\"\nexit 3\n",
+        );
+        fs::set_permissions(
+            f.root.join("node_modules/.bin/vite"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
+    #[cfg(windows)]
+    f.file(
+        "node_modules/.bin/vite.cmd",
+        "@echo off\r\necho bin:%*\r\nexit /b 3\r\n",
+    );
+    f.file("package.json", r#"{"scripts":{"present":"echo script"}}"#);
+    for args in [
+        &["vite", "a", "--flag"][..],
+        &["run", "vite", "a", "--flag"][..],
+    ] {
+        let output = f.invoke(args);
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "bin:a --flag"
+        );
+    }
+    assert_eq!(f.ok(&["run", "--if-present", "absent"]), "");
+    f.file(
+        "package.json",
+        r#"{"scripts":{"vite":"printf 'script\\n'","present":"echo script"}}"#,
+    );
+    assert_eq!(f.ok(&["vite"]), "script\n");
+    assert_eq!(f.ok(&["run", "vite"]), "script\n");
+    let missing = f.invoke(&["missing-script"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("missing script: missing-script"));
+}
+
+#[test]
 fn help_groups_aliases_with_their_canonical_commands() {
     let f = Fixture::new();
     for args in [&[][..], &["--help"][..]] {

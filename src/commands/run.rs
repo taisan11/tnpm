@@ -37,6 +37,18 @@ pub fn run(root: &Path, options: &Options, config: &Config) -> Result<()> {
             let entry = cwd.join(event);
             return crate::runner::run(&cwd, &entry, &args, options, config, engine);
         }
+        if let Some(bin) = scripts::local_bin(root, event) {
+            let manifest = manifest.as_ref().context("package.json not found")?;
+            return scripts::command(
+                root,
+                manifest,
+                event,
+                &scripts::quote(&bin.to_string_lossy()),
+                &args,
+                None,
+                engine,
+            );
+        }
         manifest.as_ref().context("package.json not found")?;
         if options.if_present {
             return Ok(());
